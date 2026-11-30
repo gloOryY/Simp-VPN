@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { users } from "@/db/schema";
+import { users, referralClaims } from "@/db/schema";
 import { jsonError, noStoreHeaders, readJsonObject } from "@/lib/http";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { issueSessionForUser } from "@/lib/session";
@@ -52,19 +52,22 @@ export async function POST(request: Request) {
       if (existing.displayName !== displayName && displayName) {
         const [updated] = await db
           .update(users)
-          .set({ displayName, lastSeenAt: new Date() })
+          .set({ displayName, username: tg.username ?? null, lastSeenAt: new Date() })
           .where(eq(users.id, existing.id))
           .returning();
         user = updated ?? existing;
       } else {
-        await db.update(users).set({ lastSeenAt: new Date() }).where(eq(users.id, existing.id));
+        await db.update(users).set({ username: tg.username ?? null, lastSeenAt: new Date() }).where(eq(users.id, existing.id));
       }
     } else {
-      const [created] = await db
-        .insert(users)
-        .values({ telegramId, displayName: displayNameFrom(tg) })
-        .returning();
-      user = created;
+      const [claim] = await db.select().from(referralClaims).where(eq(referralClaims.telegramId, telegramId));
+      // start_param is covered by the verified Telegram initData signature.
+      const directCode = /^ref([a-f0-9]{18})$/.exec(new URLSearchParams(initData).get("start_param") ?? "")?.[1];
+      const refCode = claim?.referralCode ?? directCode;
+      const [referrer] = refCode ? await db.select().from(users).where(eq(users.referralCode, refCode)) : [];
+      const [created] = await db.insert(users).values({ telegramId, displayName: displayNameFrom(tg), username: tg.username ?? null, referredBy: referrer?.telegramId === telegramId ? null : referrer?.id }).onConflictDoNothing({target:users.telegramId}).returning();
+      const [raced] = created ? [] : await db.select().from(users).where(eq(users.telegramId, telegramId));
+      user = created ?? raced;
     }
     if (!user) return jsonError(503, "session_unavailable", "Не удалось создать сессию Telegram.");
 

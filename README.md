@@ -6,8 +6,8 @@ A Russian-language, mobile-first **Telegram bot + Telegram Mini App** subscripti
 
 - Telegram bot (long polling): command menu, welcome messages with a `web_app` button, persistent chat menu button, `/status` reading the caller's real subscription state, and best-effort push notifications when provisioning succeeds or fails permanently.
 - Telegram Mini App login: the client sends `initData` from the official `telegram-web-app.js` SDK to `POST /api/auth/telegram`; the server verifies the HMAC signature with `TELEGRAM_BOT_TOKEN`, enforces `auth_date` freshness (24 h default), and issues the shared HttpOnly session cookie. A forged or tampered payload is rejected with `401`.
-- Russian NightLink Mini App UI with Главная / Подписка / Поддержка, safe-area spacing, visible keyboard focus, reduced-motion support, and layouts designed for 320–460px widths.
-- Server catalog with exact 30 / 60 / 90 day periods and demo prices in Stars (79 / 149 / 209 XTR). Prices are snapshots on each order; they are not live Telegram prices.
+- Russian NightLink Mini App UI with Главная / Подписка / Баланс / Рефералы / Профиль, plus Support and Information, safe-area spacing, visible keyboard focus, reduced-motion support, and layouts designed for 320–460px widths.
+- Server catalog with exact 30 / 60 / 90 day periods and demo prices in rubles (299 / 499 / 699 ₽). Prices are snapshots on each order; they are not live Telegram prices.
 - Local-only demo cookie session, used automatically only outside Telegram. The cookie is HttpOnly and random; only its SHA-256 hash is stored. No client-provided Telegram ID is accepted anywhere.
 - Owned order retrieval, server-side price snapshots, duplicate-safe demo payment records, per-user renewal serialization, unique entitlement grants, a durable PostgreSQL outbox, retry/backoff state, and a polling worker.
 - Simulated success, cancellation, amount mismatch, provisioning failure, retry, URL rotation, and expiry/revocation paths.
@@ -26,7 +26,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Open <http://localhost:3000>. Compose starts PostgreSQL, applies the Drizzle schema with `drizzle-kit push`, starts the Next.js development server, runs the durable outbox worker, and starts the Telegram bot. Without `TELEGRAM_BOT_TOKEN` the bot exits cleanly with an explanation and the app falls back to the local demo session. The catalog is seeded idempotently on the first `GET /api/plans` (or with the seed command below).
+Open <http://localhost:3000>. Compose starts PostgreSQL, applies the checked-in migrations with `drizzle-kit migrate`, starts the Next.js development server, runs the durable outbox worker, and starts the Telegram bot. Without `TELEGRAM_BOT_TOKEN` the bot exits cleanly with an explanation and the app falls back to the local demo session. The catalog is seeded idempotently on the first `GET /api/plans` (or with the seed command below).
 
 ### Telegram bot setup
 
@@ -41,7 +41,7 @@ For an already-running local PostgreSQL instance instead:
 cp .env.example .env
 # Set DATABASE_URL to your local PostgreSQL database.
 npm ci
-npx drizzle-kit push
+npx drizzle-kit migrate
 npm exec -- tsx scripts/seed.ts
 npm run dev
 ```
@@ -54,25 +54,41 @@ npm exec -- tsx scripts/worker.ts
 
 When no `SUBSCRIPTION_TOKEN_ENCRYPTION_KEY` is configured, a local-development-only key is derived from `DATABASE_URL`. Production requires a separately managed 32-byte key; never reuse the local derivation.
 
+
+### Updating a database created with the older `drizzle-kit push`
+
+Back up the database first. Older Compose versions used `push` and have no migration journal, so **do not run `migrate` directly** against them. Stop the old web/worker/bot, set `DATABASE_URL` to that database, then run:
+
+```sh
+npm exec -- tsx scripts/baseline-legacy.ts --confirm-legacy-push
+npx drizzle-kit migrate
+```
+
+The baseline command checks for an untouched legacy schema and refuses an existing journal or partially upgraded database; for customized schemas, inspect and migrate manually instead. The migration preserves historical XTR amounts in legacy columns and keeps their currency, without converting Stars into rubles. Old XTR orders cannot be paid through the new flow. Existing catalog prices become demo RUB prices; custom legacy plans are disabled pending review.
+
+### Referrals and account features
+
+Set `TELEGRAM_BOT_USERNAME` for bot referral links and optionally `TELEGRAM_MINI_APP_SHORT_NAME` for direct Mini App links configured in BotFather. Only new accounts are attributed; signed Telegram `start_param` or a bot `/start` claim is used. Each simulated invitee top-up credits 25% to the referrer, rounded down to kopecks, atomically with the top-up. Referral rewards are demo-only and cannot be withdrawn. Partner applications are stored for manual review; no admin interface or automated approval exists. Email is stored **unverified** and notifications preferences are saved only: email confirmation and delivery are not implemented. Support contacts are optional environment settings. Legal text is intentionally marked unpublished.
+
 ## Demo flow
 
 1. Open the app inside Telegram (bot button or menu button) to sign in via verified `initData`, or open it in a non-production Next.js runtime in a normal browser, where a server-issued demo session is created automatically.
-2. Choose a tariff. The API accepts the plan code only; amount and duration come from the database catalog.
+2. Open **Баланс** and simulate a Platega or Rolly Pay top-up (minimum 100 ₽), or redeem demo promo `WELCOME100` once. Then choose a tariff. The API accepts the plan code only; amount and duration come from the database catalog.
 3. On the confirmation screen choose one explicit simulator outcome:
-   - **Оплата успешна** — records a demo XTR payment and queues one provisioning job.
+   - **Оплата успешна** — debits the demo RUB balance and queues one provisioning job.
    - **Оплата отменена** — cancels the pending order without creating a payment.
    - **Сбой выдачи доступа** — records payment and entitlement, then marks provisioning as support-required. Retry uses the same order and grant.
    - **Несовпадение суммы** — returns a payment mismatch and does not grant access.
 4. The successful demo job creates a stable personal subscription URL. Copying it is supported; the endpoint intentionally returns a comment-only demo response, not an importable proxy node.
 5. Renewals extend from `max(now, current expiry)` in exact 24-hour days and keep the URL stable. The subscription page also has a clearly labeled local-only expiry simulator.
 
-No Stars are charged. A Mini App invoice callback is not implemented and no callback is treated as authoritative payment confirmation.
+Platega and Rolly Pay are **simulated**, not integrated: no payment, callback, card storage, withdrawal or real money movement occurs. Demo top-ups, promos and purchases are disabled in production.
 
 ## Commands
 
 ```sh
-# Apply current schema directly to PostgreSQL (sandbox/local increment-1 workflow)
-npx drizzle-kit push
+# Apply checked-in migrations to a new or previously migrated database
+npx drizzle-kit migrate
 
 # Regenerate checked-in SQL migration artifacts after schema edits
 npx drizzle-kit generate --name nightlink_demo
@@ -106,7 +122,13 @@ All application JSON errors use `{ "error": { "code": "...", "message": "..." } 
 | --- | --- | --- |
 | GET | `/api/openapi` | Machine-readable OpenAPI 3.1 contract |
 | GET | `/api/config` | Demo flags, Telegram auth flag, and separate health states |
-| GET | `/api/plans` | Server-owned XTR plan catalog |
+| GET | `/api/balance` | Own balance and transaction history |
+| POST | `/api/balance/topup` | Idempotent demo top-up via simulated Platega / Rolly Pay |
+| POST | `/api/balance/promo` | Redeem a demo promo once per user |
+| GET | `/api/referrals` | Referral links, invitees and demo commission |
+| POST | `/api/referrals/partner` | Save a partner application |
+| GET / PUT | `/api/profile` | Read profile and save unverified email / notification preferences |
+| GET | `/api/plans` | Server-owned RUB plan catalog (amounts in kopecks) |
 | POST | `/api/auth/telegram` | Verify Telegram Mini App `initData` and issue the session cookie |
 | POST | `/api/demo/session` | Local demo session only; disabled in production |
 | GET | `/api/me` | Own display name, subscription, safe latest order reference |
@@ -136,8 +158,10 @@ The expiry worker records desired vs observed gateway state. Revocation jobs re-
 
 ## Architecture note
 
-The repository is a Next.js/Drizzle starter extended in place rather than replaced with a parallel FastAPI/Vite application. The web API is in `src/app/api`, schema in `src/db/schema.ts`, initData verification and Bot API client in `src/lib/telegram.ts`, session management in `src/lib/session.ts`, worker logic in `src/lib/provisioning.ts`, runnable worker in `scripts/worker.ts`, and the long-polling bot in `scripts/bot.ts`. Telegram Stars billing, webhook-mode bot operation, and a staging gateway integration are still not claimed as complete.
+The repository is a Next.js/Drizzle starter extended in place rather than replaced with a parallel FastAPI/Vite application. The web API is in `src/app/api`, schema in `src/db/schema.ts`, initData verification and Bot API client in `src/lib/telegram.ts`, session management in `src/lib/session.ts`, worker logic in `src/lib/provisioning.ts`, runnable worker in `scripts/worker.ts`, and the long-polling bot in `scripts/bot.ts`. Live Platega/Rolly Pay integration, webhook-mode bot operation, and a staging gateway integration are still not implemented.
 
 ## Verification
+
+Optional integration test: run a development server with a **disposable** PostgreSQL database and set `NIGHTLINK_TEST_URL` and `NIGHTLINK_TEST_DATABASE_URL` when running `npm test`. It creates users and tests concurrent debits, idempotent top-ups, demo commission and promos.
 
 The automated tests cover exact 24-hour plan lengths, renewal from the later of now/current expiry, inclusive expiry, explicit order transition rules, and Telegram `initData` signature verification (valid, tampered, wrong token, stale, malformed). Run them with the command above. The route/database flows, including a full order placed through a Telegram-verified session, were exercised against a local PostgreSQL; the bot's graceful paths (missing token, unreachable Telegram API) were verified. No real Happ client import, VPN egress, ingress reachability, existing-connection teardown, Telegram payment, live bot notification delivery against `api.telegram.org`, or staging gateway test has been performed; see [limitations](docs/LIMITATIONS.md).

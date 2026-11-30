@@ -17,7 +17,7 @@ docker compose down
 docker compose down -v
 ```
 
-The `migrate` service runs `drizzle-kit push` after PostgreSQL becomes healthy. Web and worker wait for the schema step. The `bot` service starts the long-polling Telegram bot; without `TELEGRAM_BOT_TOKEN` it exits cleanly and the rest of the stack is unaffected. The catalog and two unconfigured health records are inserted idempotently by the seed command or the catalog API.
+The `migrate` service runs `drizzle-kit migrate` after PostgreSQL becomes healthy. Web and worker wait for the schema step. The `bot` service starts the long-polling Telegram bot; without `TELEGRAM_BOT_TOKEN` it exits cleanly and the rest of the stack is unaffected. The catalog and two unconfigured health records are inserted idempotently by the seed command or the catalog API.
 
 ## Telegram bot
 
@@ -33,7 +33,7 @@ The bot registers `/start`, `/app`, `/status`, `/help`, sets the chat menu butto
 ## Local seed and schema commands
 
 ```sh
-npx drizzle-kit push
+npx drizzle-kit migrate
 npm exec -- tsx scripts/seed.ts
 ```
 
@@ -43,7 +43,7 @@ For a reviewable migration after a schema change:
 npx drizzle-kit generate --name short_change_name
 ```
 
-Review generated SQL before deployment. `drizzle-kit push` is the increment-1 sandbox workflow; it is not a substitute for an approved production migration process.
+Review generated SQL before deployment. For databases previously created with `drizzle-kit push`, follow the backup and one-time legacy baseline procedure in the README before running migrations.
 
 ## Demo support triage
 
@@ -58,10 +58,10 @@ Review generated SQL before deployment. `drizzle-kit push` is the increment-1 sa
 Use a restricted operator database account in any non-demo environment. These examples are for the local sandbox only:
 
 ```sql
-select reference, status, price_stars_snapshot, currency, created_at, paid_at
+select reference, status, price_kopecks_snapshot, currency, created_at, paid_at
 from orders order by created_at desc limit 20;
 
-select order_id, provider, provider_charge_id, status, amount_stars, currency
+select order_id, provider, provider_charge_id, status, amount_kopecks, currency
 from payments order by created_at desc limit 20;
 
 select status, type, attempts, available_at, locked_at, last_error, idempotency_key
@@ -83,7 +83,7 @@ The customer may use **Сменить ссылку** after confirmation. The old
 ## Production promotion checklist (not implemented here)
 
 - Configure a Telegram bot and validate signed `initData` server-side, including `auth_date` age, replay controls, and ownership. Keep demo auth disabled.
-- Implement Telegram Stars invoice creation and authoritative successful-payment/pre-checkout validation. Verify owner, amount, currency `XTR`, and unique charge IDs; record payment and enqueue work transactionally. Add reconciliation/refund tooling.
+- Implement Platega and/or Rolly Pay checkout and authenticated provider callbacks. Verify owner, amount, RUB currency, and unique provider charge IDs; credit balance transactionally and add reconciliation/refund tooling. Never enable demo top-ups in production.
 - Select one explicitly authorized upstream and one controlled ingress. Keep provider URLs/credentials server-side; fail closed when upstream health degrades.
 - Integrate one documented management API; verify idempotent ensure/revoke, per-customer separation, existing-connection behavior, teardown/grace period, and no-refresh expiry revocation.
 - Validate the generated subscription format against a pinned Happ version and fixtures on a real client before advertising import support.

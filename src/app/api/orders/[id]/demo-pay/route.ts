@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { auditEvents, entitlementGrants, entitlements, orders, outboxJobs, payments } from "@/db/schema";
+import { auditEvents, balanceAccounts, balanceTransactions, entitlementGrants, entitlements, orders, outboxJobs, payments } from "@/db/schema";
+import { isDemoAuthEnabled } from "@/lib/demo-auth";
 import { canTransitionOrder, renewalWindow } from "@/lib/domain";
 import { jsonError, noStoreHeaders, readJsonObject } from "@/lib/http";
 import { processOutboxJob } from "@/lib/provisioning";
@@ -16,6 +17,7 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
+  if (!isDemoAuthEnabled()) return jsonError(403, "demo_disabled", "Демо-оплата отключена.");
   const auth = await requireUser();
   if (!auth.user) return auth.response;
   const limit = checkRateLimit(request, `demo-pay:${auth.user.id}`, 8, 60_000);
@@ -55,7 +57,7 @@ export async function POST(
           actor: "demo-simulator",
           eventType: "payment_mismatch_rejected",
           reference: order.reference,
-          details: { expectedStars: order.priceStarsSnapshot, simulatedReceivedStars: order.priceStarsSnapshot + 1 },
+          details: { expectedKopecks: order.priceKopecksSnapshot, simulatedReceivedKopecks: order.priceKopecksSnapshot + 1 },
         });
         return { error: "amount_mismatch" as const };
       }
@@ -78,24 +80,32 @@ export async function POST(
 
       if (order.status !== "pending") {
         const [existingPayment] = await tx.select().from(payments).where(eq(payments.orderId, order.id)).limit(1);
-        if (existingPayment && (existingPayment.amountStars !== order.priceStarsSnapshot || existingPayment.currency !== "XTR")) {
+        if (existingPayment && (existingPayment.amountKopecks !== order.priceKopecksSnapshot || existingPayment.currency !== "RUB")) {
           return { error: "payment_mismatch" as const };
         }
         const [job] = await tx.select({ id: outboxJobs.id }).from(outboxJobs).where(eq(outboxJobs.orderId, order.id)).limit(1);
         return { orderId: order.id, state: order.status, duplicate: true, jobId: job?.id ?? null };
       }
 
+      if (order.currency !== "RUB") return { error: "legacy_order" as const };
+      if (!canTransitionOrder(order.status, "paid") || !canTransitionOrder("paid", "provisioning")) return { error: "invalid_transition" as const };
+      const [account] = await tx.update(balanceAccounts)
+        .set({ amountKopecks: sql`${balanceAccounts.amountKopecks} - ${order.priceKopecksSnapshot}`, updatedAt: new Date() })
+        .where(and(eq(balanceAccounts.userId, auth.user!.id), sql`${balanceAccounts.amountKopecks} >= ${order.priceKopecksSnapshot}`))
+        .returning();
+      if (!account) return { error: "insufficient_balance" as const };
+      if (order.priceKopecksSnapshot > 0) await tx.insert(balanceTransactions).values({ userId: auth.user!.id, type: "purchase", status: "succeeded", amountKopecks: -order.priceKopecksSnapshot, provider: "balance", reference: `purchase:${order.id}`, orderId: order.id, description: `Подписка ${order.planTitleSnapshot}` });
       const now = new Date();
       const chargeId = `demo-charge:${order.id}`;
       const [payment] = await tx
         .insert(payments)
         .values({
           orderId: order.id,
-          provider: "demo",
+          provider: "balance",
           providerChargeId: chargeId,
           status: "succeeded",
-          amountStars: order.priceStarsSnapshot,
-          currency: "XTR",
+          amountKopecks: order.priceKopecksSnapshot,
+          currency: "RUB",
           createdAt: now,
         })
         .onConflictDoNothing({ target: payments.orderId })
@@ -104,10 +114,10 @@ export async function POST(
         const [existingPayment] = await tx.select().from(payments).where(eq(payments.orderId, order.id)).limit(1);
         if (
           !existingPayment ||
-          existingPayment.amountStars !== order.priceStarsSnapshot ||
-          existingPayment.currency !== "XTR"
+          existingPayment.amountKopecks !== order.priceKopecksSnapshot ||
+          existingPayment.currency !== "RUB"
         ) {
-          return { error: "payment_mismatch" as const };
+          throw new Error("payment_mismatch");
         }
       }
 
@@ -194,7 +204,7 @@ export async function POST(
         actor: "demo-simulator",
         eventType: "payment_succeeded",
         reference: order.reference,
-        details: { provider: "demo", amountStars: order.priceStarsSnapshot, currency: "XTR" },
+        details: { provider: "balance", amountKopecks: order.priceKopecksSnapshot, currency: "RUB" },
       });
 
       const idempotencyKey = `ensure-client:${order.id}`;
@@ -222,6 +232,8 @@ export async function POST(
 
     if ("error" in result) {
       const codes: Record<string, [number, string]> = {
+        insufficient_balance: [409, "insufficient_balance"],
+        legacy_order: [409, "legacy_order"],
         not_found: [404, "order_not_found"],
         not_pending: [409, "order_not_pending"],
         invalid_transition: [409, "invalid_order_transition"],
@@ -230,7 +242,7 @@ export async function POST(
       };
       const errorCode: string = typeof result.error === "string" ? result.error : "order_conflict";
       const [status, code] = codes[errorCode] ?? [409, "order_conflict"];
-      const message = errorCode === "amount_mismatch" || errorCode === "payment_mismatch"
+      const message = errorCode === "insufficient_balance" ? "Недостаточно средств на балансе. Пополните баланс." : errorCode === "legacy_order" ? "Старый заказ недоступен. Создайте новый." : errorCode === "amount_mismatch" || errorCode === "payment_mismatch"
         ? "Сумма или валюта платежа не совпала. Доступ не выдан."
         : errorCode === "not_found"
           ? "Заказ не найден."
@@ -264,7 +276,8 @@ export async function POST(
                 title: finalOrder.planTitleSnapshot,
                 durationDays: finalOrder.durationDaysSnapshot,
               },
-              priceStars: finalOrder.priceStarsSnapshot,
+              priceKopecks: finalOrder.currency === "RUB" ? finalOrder.priceKopecksSnapshot : null,
+              legacyPriceStars: finalOrder.currency === "XTR" ? finalOrder.legacyPriceStarsSnapshot : null,
               currency: finalOrder.currency,
               paidAt: finalOrder.paidAt?.toISOString() ?? null,
             }

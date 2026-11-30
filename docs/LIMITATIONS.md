@@ -14,8 +14,9 @@
 ## Explicitly not implemented or not verified
 
 - No Python/FastAPI service, aiogram bot, webhook-mode bot operation, or support-payment handler in this increment. Demo auth is not production auth and is disabled in production; production login relies on the implemented Telegram `initData` verification. Bot notifications were verified only for graceful failure (unreachable `api.telegram.org`), not for live delivery.
-- No Telegram Stars invoice, pre-checkout handler, authoritative Telegram payment update, refund implementation, or real charge. The simulator never charges.
-- The catalog values 79 / 149 / 209 Stars are local demonstration values, not approved commercial pricing.
+- Platega and Rolly Pay are labels in a simulator, not live integrations: there are no provider checkout requests, verified webhooks, card vault, real charges, refunds, withdrawals, or reconciliation. Top-ups, promos and balance purchases are disabled in production.
+- The catalog values 299 / 499 / 699 ₽ are local demonstration values, not approved commercial pricing. Referral commissions are simulated and cannot be withdrawn.
+- Partner applications are saved for manual review; no operator UI is provided. Email is unverified, notification preferences are stored but scheduled notifications are not delivered. Legal documents and support contacts must be supplied by the operator.
 - `demoGateway` is an in-memory-behavior simulation expressed through durable database records; it sends no network traffic and creates no actual VPN credential. No Moscow ingress, upstream exit, or real network topology is configured.
 - Ingress reachability and ingress-to-upstream health are separate fields but both remain `unconfigured`; neither has been probed. There are no LTE, carrier, or restricted-network availability claims.
 - `/sub/{token}` is a comment-only, no-store demo response. Happ's subscription formatting, `profile-title`, `announce`, `subscription-userinfo`, update behavior, and real-client import were not verified; the demo link must not be marketed as an importable working profile.

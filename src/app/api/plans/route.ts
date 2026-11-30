@@ -16,13 +16,13 @@ export async function GET(request: Request) {
     const catalog = await listActivePlans();
     return Response.json(
       {
-        currency: "XTR",
+        currency: "RUB",
         plans: catalog.map((plan) => ({
           id: plan.id,
           code: plan.code,
           title: plan.title,
           durationDays: plan.durationDays,
-          priceStars: plan.priceStars,
+          priceKopecks: plan.priceKopecks,
         })),
       },
       { headers: noStoreHeaders() },
