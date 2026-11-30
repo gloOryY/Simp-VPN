@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { auditEvents, balanceAccounts, balanceTransactions, entitlementGrants, entitlements, orders, outboxJobs, payments } from "@/db/schema";
+import { isDemoGatewayEnabled } from "@/lib/gateway";
 import { isDemoAuthEnabled } from "@/lib/demo-auth";
 import { canTransitionOrder, renewalWindow } from "@/lib/domain";
 import { jsonError, noStoreHeaders, readJsonObject } from "@/lib/http";
@@ -17,7 +18,7 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
-  if (!isDemoAuthEnabled()) return jsonError(403, "demo_disabled", "Демо-оплата отключена.");
+  if (!isDemoAuthEnabled() || !isDemoGatewayEnabled()) return jsonError(403, "demo_disabled", "Демо-оплата отключена.");
   const auth = await requireUser();
   if (!auth.user) return auth.response;
   const limit = checkRateLimit(request, `demo-pay:${auth.user.id}`, 8, 60_000);

@@ -15,6 +15,13 @@
       "when": 1796019915993,
       "tag": "0001_balance",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796034550581,
+      "tag": "0002_upstream_admin",
+      "breakpoints": true
     }
   ]
 }

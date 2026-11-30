@@ -1,6 +1,8 @@
 "use client";
 
+import Image from "next/image";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { AdminPanel } from "@/components/admin-panel";
 import { BalanceTab, ReferralsTab, ProfileTab, InfoTab } from "@/components/account-tabs";
 import { formatKopecks } from "@/lib/money";
 import { useMemo, useState, useSyncExternalStore } from "react";
@@ -53,7 +55,7 @@ type AppConfig = {
 };
 type DemoScenario = "success" | "cancelled" | "provisioning_failure" | "amount_mismatch";
 type View = "tab" | "plans" | "checkout" | "result";
-type Tab = "home" | "subscription" | "balance" | "referrals" | "profile" | "support" | "info";
+type Tab = "home" | "subscription" | "balance" | "referrals" | "profile" | "support" | "info" | "admin";
 
 class ApiError extends Error {
   code: string;
@@ -189,6 +191,8 @@ export default function HomePage() {
     refetchInterval: view === "tab" && activeTab === "subscription" ? 8_000 : false,
   });
 
+  const adminAccess = useQuery({ queryKey:["admin-access"], queryFn:() => api<{admin:boolean}>("/api/admin/access"), enabled: sessionQuery.isSuccess, retry:false });
+
   const homeBalance = useQuery({ queryKey: ["balance"], queryFn: () => api<{amountKopecks: number; transactions: unknown[]}>("/api/balance"), enabled: sessionQuery.isSuccess });
   const homeReferrals = useQuery({ queryKey: ["referrals"], queryFn: () => api<{referrals: unknown[]}>("/api/referrals"), enabled: sessionQuery.isSuccess });
 
@@ -304,8 +308,8 @@ export default function HomePage() {
       <main className="app-frame">
         <header className="topbar">
           <div className="brand-lockup">
-            <span className="brand-mark"><Icon name="moon" size={23} /></span>
-            <span className="brand-name">NightLink</span>
+            <span className="brand-mark"><Image src="/brand/app-icon.png?v=2" alt="" width={37} height={37} priority /></span>
+            <span className="brand-name">Simpsons VPN</span>
           </div>
           <div className="topbar-actions"><span className="environment-chip"><span className="environment-dot" />{tgEnv.failed ? "ОШИБКА SDK" : !tgEnv.ready ? "ПОДКЛЮЧЕНИЕ" : inTelegram ? "TELEGRAM MINI APP" : "ДЕМО-СРЕДА"}</span><button type="button" className="topbar-profile" onClick={() => goTab("profile")} aria-label="Профиль" title="Профиль"><Icon name="user" size={19} /></button></div>
         </header>
@@ -401,7 +405,8 @@ export default function HomePage() {
 
         {view === "tab" && activeTab === "balance" && <BalanceTab enabled={sessionQuery.isSuccess} demo={configQuery.data?.demoPaymentsEnabled === true} />}
         {view === "tab" && activeTab === "referrals" && <ReferralsTab enabled={sessionQuery.isSuccess} />}
-        {view === "tab" && activeTab === "profile" && <ProfileTab enabled={sessionQuery.isSuccess} onSupport={() => goTab("support")} onInfo={() => goTab("info")} />}
+        {view === "tab" && activeTab === "profile" && <ProfileTab enabled={sessionQuery.isSuccess} onSupport={() => goTab("support")} onInfo={() => goTab("info")} onAdmin={adminAccess.data?.admin ? () => goTab("admin") : undefined} />}
+        {view === "tab" && activeTab === "admin" && adminAccess.data?.admin && <AdminPanel onBack={() => goTab("profile")} />}
         {view === "tab" && activeTab === "info" && <InfoTab onBack={() => goTab("profile")} />}
         {view === "tab" && activeTab === "support" && (
           <section className="view-content" aria-labelledby="support-title">
@@ -431,7 +436,7 @@ export default function HomePage() {
               <strong className="reference-code">{meQuery.data?.lastOrder?.reference ?? "Пока нет заказов"}</strong>
               <p>Состояние заказа: <strong>{orderStateLabel(meQuery.data?.lastOrder?.status)}</strong>. Для обращения достаточно номера и статуса — ссылка подписки и ключи не передаются.</p>
               {meQuery.data?.lastOrder?.reference && (
-                <button className="button button-quiet full-width" onClick={() => void copyValue(`NightLink · демо\nЗаказ: ${meQuery.data?.lastOrder?.reference}\nЗаказ: ${orderStateLabel(meQuery.data?.lastOrder?.status)}\nПодписка: ${subscription?.status ?? "неизвестно"}`, "Безопасная сводка скопирована.")}>
+                <button className="button button-quiet full-width" onClick={() => void copyValue(`Simpsons VPN · демо\nЗаказ: ${meQuery.data?.lastOrder?.reference}\nЗаказ: ${orderStateLabel(meQuery.data?.lastOrder?.status)}\nПодписка: ${subscription?.status ?? "неизвестно"}`, "Безопасная сводка скопирована.")}>
                   <Icon name="copy" size={17} />Скопировать сводку
                 </button>
               )}
@@ -582,7 +587,7 @@ function SubscriptionPanel({
       <section className={`subscription-card ${isExpired ? "subscription-expired" : ""}`}>
         <div className="subscription-card-head"><StatusPill status={status} /><span className="subscription-spark"><Icon name="spark" size={19} /></span></div>
         <p className="eyebrow">ВАШ ТАРИФ</p>
-        <h2>{subscription?.plan?.title ?? "NightLink"}</h2>
+        <h2>{subscription?.plan?.title ?? "Simpsons VPN"}</h2>
         <div className="expiry-display"><span>{isExpired ? "Закончилась" : "Действует до"}</span><strong>{formatDate(subscription?.expiresAt ?? null)} МСК</strong></div>
         <div className="subscription-card-foot"><span><Icon name="shield" size={15} />Профиль остаётся тем же при продлении</span><span>{subscription?.plan?.durationDays ?? "—"} дней</span></div>
       </section>

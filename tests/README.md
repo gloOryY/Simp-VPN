@@ -1,9 +1,17 @@
-# Tests
+# Тесты
 
-`domain.test.ts` is a dependency-light Node test suite executed through the installed TypeScript runner:
+Запуск всех тестов из корня проекта:
+
+```sh
+npm test
+```
+
+Без специальных переменных HTTP/БД-интеграционные тесты пропускаются. Для их запуска нужна отдельная тестовая база и локальный сервер; переменные и ограничения описаны в разделе «Проверки и тесты» [основной инструкции](../README.md#проверки-и-тесты). Не используйте реальные секреты и рабочую базу.
+
+Отдельно проверить базовые правила подписки и демо-шлюза можно командой:
 
 ```sh
 npm exec -- tsx --test tests/domain.test.ts
 ```
 
-Database/API acceptance scenarios are documented in the root README and can be exercised against the local Compose stack. Live gateway, Telegram, and Happ-client tests are blocked intentionally because increment 1 contains no credentials or live integration.
+Настоящие платежи, VPN-шлюз, Telegram API и импорт Happ этими тестами не проверяются.

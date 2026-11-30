@@ -1,5 +1,5 @@
 import { isDemoAuthEnabled } from "@/lib/demo-auth";
-import { demoGateway } from "@/lib/gateway";
+import { demoGateway, isDemoGatewayEnabled } from "@/lib/gateway";
 import { noStoreHeaders } from "@/lib/http";
 import { getBotToken, miniAppUrl } from "@/lib/telegram";
 
@@ -9,10 +9,10 @@ export async function GET() {
   const health = await demoGateway.getHealth();
   return Response.json(
     {
-      product: "NightLink",
+      product: "Simpsons VPN",
       environment: "demo",
       demoAuthEnabled: isDemoAuthEnabled(),
-      demoPaymentsEnabled: isDemoAuthEnabled(),
+      demoPaymentsEnabled: isDemoAuthEnabled() && isDemoGatewayEnabled(),
       telegramAuthEnabled: Boolean(getBotToken()),
       miniAppUrl: getBotToken() ? miniAppUrl() : null,
       liveConnectivity: false,

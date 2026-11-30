@@ -28,3 +28,24 @@ test("expiry is inclusive and order transitions are explicit", () => {
   assert.equal(transitionOrder("provisioning_failed", "provisioning"), "provisioning");
   assert.throws(() => transitionOrder("provisioned", "pending"));
 });
+
+test("demo gateway requires an explicit non-production opt-in", async () => {
+  const { isDemoGatewayEnabled, demoGateway } = await import("../src/lib/gateway");
+  const env: Record<string, string | undefined> = process.env;
+  const oldAdapter = process.env.GATEWAY_ADAPTER;
+  const oldNode = process.env.NODE_ENV;
+  try {
+    env.NODE_ENV = "development";
+    delete process.env.GATEWAY_ADAPTER;
+    assert.equal(isDemoGatewayEnabled(), false);
+    await assert.rejects(demoGateway.ensureClient("test"));
+    process.env.GATEWAY_ADAPTER = "demo";
+    assert.equal(isDemoGatewayEnabled(), true);
+    env.NODE_ENV = "production";
+    assert.equal(isDemoGatewayEnabled(), false);
+    await assert.rejects(demoGateway.ensureClient("test"));
+  } finally {
+    if (oldAdapter === undefined) delete process.env.GATEWAY_ADAPTER; else process.env.GATEWAY_ADAPTER = oldAdapter;
+    if (oldNode === undefined) delete env.NODE_ENV; else env.NODE_ENV = oldNode;
+  }
+});

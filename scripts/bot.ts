@@ -2,7 +2,7 @@ import "dotenv/config";
 import { getBotToken, miniAppUrl, telegramApi } from "@/lib/telegram";
 
 /**
- * NightLink Telegram bot (long polling).
+ * Simpsons VPN Telegram bot (long polling).
  *
  * Commands:
  *   /start   — welcome + open the Mini App
@@ -63,7 +63,7 @@ async function send(chatId: number | string, text: string, withAppButton = false
 }
 
 const HELP_TEXT = [
-  "🤖 NightLink — управление VPN-подпиской (демо-среда).",
+  "🤖 Simpsons VPN — управление VPN-подпиской (демо-среда).",
   "",
   "Команды:",
   "/app — открыть мини-апп",
@@ -76,7 +76,7 @@ const HELP_TEXT = [
 ].join("\n");
 
 const START_TEXT = [
-  "👋 Добро пожаловать в NightLink!",
+  "👋 Добро пожаловать в Simpsons VPN!",
   "",
   "Здесь живёт ваша VPN-подписка: тариф, срок действия и личная ссылка профиля — всё в одном мини-аппе.",
   "",
@@ -203,7 +203,7 @@ async function main() {
   if (webAppUrl) {
     const menuResult = await telegramApi(
       "setChatMenuButton",
-      { menu_button: { type: "web_app", text: "NightLink", web_app: { url: webAppUrl } } },
+      { menu_button: { type: "web_app", text: "Simpsons VPN", web_app: { url: webAppUrl } } },
       token,
     );
     if (!menuResult.ok) {

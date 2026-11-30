@@ -10,11 +10,11 @@ const errorResponse = {
 const apiDocument = {
   openapi: "3.1.0",
   info: {
-    title: "NightLink demo API",
+    title: "Simpsons VPN demo API",
     version: "0.1.0",
     description: "Contract with Telegram Mini App initData login and demo balance payment simulation; no live VPN or payment gateway.",
   },
-  servers: [{ url: "/", description: "Current NightLink origin" }],
+  servers: [{ url: "/", description: "Current Simpsons VPN origin" }],
   paths: {
     "/api/config": {
       get: {
@@ -286,7 +286,7 @@ const apiDocument = {
       AppConfig: {
         type: "object",
         properties: {
-          product: { const: "NightLink" },
+          product: { const: "Simpsons VPN" },
           environment: { const: "demo" },
           demoAuthEnabled: { type: "boolean" },
           demoPaymentsEnabled: { type: "boolean" },

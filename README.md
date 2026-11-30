@@ -1,173 +1,205 @@
-# NightLink — increment 1 demo
+# Simpsons VPN
 
-A Russian-language, mobile-first **Telegram bot + Telegram Mini App** subscription console for Happ. The repository ships a long-polling bot (`scripts/bot.ts`) with `/start`, `/app`, `/status` and `/help` commands, a chat menu button that opens the Mini App, order notifications, and Mini App login verified server-side against Telegram `initData`. The web app itself remains a Next.js App Router + PostgreSQL + Drizzle stack with TanStack Query, a database-backed outbox, a local demo session fallback, and an explicitly non-networked gateway adapter.
+Telegram-бот и Telegram Mini App для управления подпиской. Интерфейс и бот работают с общим API и PostgreSQL; фоновая очередь обрабатывается отдельным воркером. Стек: Next.js App Router, TypeScript, PostgreSQL, Drizzle и TanStack Query.
 
-## What works in this increment
+> **Текущий статус — демонстрация, не готовый VPN-сервис.** Реальные VPN-шлюз, платёжный провайдер и импорт рабочего профиля Happ ещё не подключены. Демо-ссылка подписки возвращает только комментарии и не даёт доступа к VPN. Не используйте этот проект для продаж или хранения реальных клиентских данных до завершения и проверки интеграций.
 
-- Telegram bot (long polling): command menu, welcome messages with a `web_app` button, persistent chat menu button, `/status` reading the caller's real subscription state, and best-effort push notifications when provisioning succeeds or fails permanently.
-- Telegram Mini App login: the client sends `initData` from the official `telegram-web-app.js` SDK to `POST /api/auth/telegram`; the server verifies the HMAC signature with `TELEGRAM_BOT_TOKEN`, enforces `auth_date` freshness (24 h default), and issues the shared HttpOnly session cookie. A forged or tampered payload is rejected with `401`.
-- Russian NightLink Mini App UI with Главная / Подписка / Баланс / Рефералы / Профиль, plus Support and Information, safe-area spacing, visible keyboard focus, reduced-motion support, and layouts designed for 320–460px widths.
-- Server catalog with exact 30 / 60 / 90 day periods and demo prices in rubles (299 / 499 / 699 ₽). Prices are snapshots on each order; they are not live Telegram prices.
-- Local-only demo cookie session, used automatically only outside Telegram. The cookie is HttpOnly and random; only its SHA-256 hash is stored. No client-provided Telegram ID is accepted anywhere.
-- Owned order retrieval, server-side price snapshots, duplicate-safe demo payment records, per-user renewal serialization, unique entitlement grants, a durable PostgreSQL outbox, retry/backoff state, and a polling worker.
-- Simulated success, cancellation, amount mismatch, provisioning failure, retry, URL rotation, and expiry/revocation paths.
-- Opaque 256-bit subscription tokens, SHA-256 lookup hashes, AES-GCM encrypted token storage for owner re-delivery, explicit no-store subscription responses, and rate limits on public endpoints.
-- Separate ingress and upstream health fields. Both are unconfigured in the demo; neither is reported as healthy.
-- Drizzle schema, generated SQL migrations, seed command, domain tests, Docker Compose, runbook, and limitations.
+## Содержание
 
-## Quick start with Docker Compose
+- [Что есть в проекте](#что-есть-в-проекте)
+- [Быстрый запуск через Docker](#быстрый-запуск-через-docker)
+- [Запуск без Docker для приложения](#запуск-без-docker-для-приложения)
+- [Настройка Telegram-бота и Mini App](#настройка-telegram-бота-и-mini-app)
+- [Переменные окружения](#переменные-окружения)
+- [Демонстрационный сценарий](#демонстрационный-сценарий)
+- [Администрирование upstream](#администрирование-upstream)
+- [Проверки и тесты](#проверки-и-тесты)
+- [Миграции и существующая база](#миграции-и-существующая-база)
+- [Структура проекта](#структура-проекта)
+- [Возможные проблемы](#возможные-проблемы)
 
-Requirements: Docker Engine with Compose v2.
+## Что есть в проекте
+
+- Бот с длинным опросом и командами `/start`, `/app`, `/status`, `/help`; Mini App с разделами «Главная», «Подписка», «Баланс», «Рефералы» и «Поддержка».
+- Серверная проверка подписанных Telegram `initData` и сессия с HttpOnly cookie. Для локального просмотра вне Telegram предусмотрена отдельная демосессия.
+- Демо-каталог на 30, 60 и 90 дней, баланс в рублях, моделирование пополнения и покупки, продления, реферальных начислений, истечения и повтора задачи. В демо начисляется 25% от пополнения приглашённого; вывести эти средства нельзя.
+- Очередь задач в PostgreSQL, воркер и аудит. Демо-адаптер шлюза **не выполняет сетевых запросов** и не создаёт реальный VPN-доступ.
+- Админ-раздел для разрешённых Telegram ID: шифрованное хранение upstream-ссылок и проверка поддерживаемого синтаксиса. Хранилище пока не настраивает маршрутизацию и не проверяет работоспособность узлов.
+
+Platega и Rolly Pay в интерфейсе только имитируются: настоящих платежей, webhook, возвратов и движения денег нет. Демо-операции отключены в production. Подробности и незавершённые задачи: [ограничения](docs/LIMITATIONS.md) и [инструкция оператора](docs/OPERATOR_RUNBOOK.md) (сейчас на английском языке).
+
+## Быстрый запуск через Docker
+
+Понадобятся установленный и запущенный **Docker Engine** с **Docker Compose v2**, свободные порты `3000` и `5432` и доступ в интернет для загрузки образов и зависимостей. Команды выполняйте из корня репозитория:
 
 ```sh
+# Если .env ещё не существует, создайте его из примера.
 cp .env.example .env
-# Optional: set TELEGRAM_BOT_TOKEN (from @BotFather) and NIGHTLINK_PUBLIC_URL
-# (HTTPS origin of the app) in .env to enable the bot and Mini App login.
+
 docker compose up --build
 ```
 
-Open <http://localhost:3000>. Compose starts PostgreSQL, applies the checked-in migrations with `drizzle-kit migrate`, starts the Next.js development server, runs the durable outbox worker, and starts the Telegram bot. Without `TELEGRAM_BOT_TOKEN` the bot exits cleanly with an explanation and the app falls back to the local demo session. The catalog is seeded idempotently on the first `GET /api/plans` (or with the seed command below).
+Дождитесь запуска и откройте <http://localhost:3000>. При первом запуске сборка может занять несколько минут. Compose запустит:
 
-### Telegram bot setup
+1. PostgreSQL (`db`);
+2. применение миграций (`migrate`);
+3. сервер разработки (`web`), воркер (`worker`) и бота (`bot`).
 
-1. Create a bot with [@BotFather](https://t.me/BotFather) (`/newbot`) and copy the token into `TELEGRAM_BOT_TOKEN` in `.env`.
-2. Set `NIGHTLINK_PUBLIC_URL` to the **HTTPS** origin Telegram can reach (Telegram rejects plain HTTP for `web_app` buttons; use a tunnel such as ngrok or a deployed host for local testing). `TELEGRAM_WEBAPP_URL` can override the Mini App URL.
-3. Start the bot: `npm run bot` (or the Compose `bot` service). It registers the command list, sets the chat menu button to the Mini App, and begins long polling.
-4. Open the bot in Telegram and press `/start` — the inline button and the chat menu open the Mini App, which signs the user in automatically via `initData`.
+Каталог тарифов заполняется автоматически при первом запросе `/api/plans`. Без токена бот завершится с сообщением, но веб-интерфейс и воркер продолжат работу; в браузере будет доступен локальный деморежим. Для входа через Telegram настройте бота и публичный HTTPS-адрес по инструкции ниже.
 
-For an already-running local PostgreSQL instance instead:
+Полезные команды в другом терминале:
 
 ```sh
-cp .env.example .env
-# Set DATABASE_URL to your local PostgreSQL database.
-npm ci
+docker compose ps                     # состояние сервисов
+docker compose logs -f web worker     # журнал; Ctrl+C завершает просмотр
+docker compose logs -f bot            # журнал бота
+docker compose down                   # остановить, сохранив данные PostgreSQL
+```
+
+Для полного сброса **всех локальных данных** используется `docker compose down -v`. Выполняйте эту команду только намеренно: она удаляет том базы данных. Если порт `5432` уже занят, остановите конфликтующий PostgreSQL или измените проброшенный порт в `compose.yaml`.
+
+> Compose предназначен для локальной разработки: использует тестовые имя и пароль PostgreSQL и включает деморежим. Не публикуйте его в интернете как production-систему. Значения `DATABASE_URL`, `DEMO_AUTH_ENABLED` и `GATEWAY_ADAPTER` для сервисов заданы в `compose.yaml`; изменение их в `.env` само по себе эти значения не переопределит.
+
+## Запуск без Docker для приложения
+
+Понадобятся **Node.js 22 LTS**, npm и работающий **PostgreSQL 16**. Например, при установленном Docker можно запустить только базу командой `docker compose up -d db`, а Node.js-приложение запускать на компьютере. При использовании собственной базы создайте отдельные базу и пользователя и выдайте ему права на создание таблиц в этой базе.
+
+1. В корне проекта создайте `.env`, если его ещё нет:
+
+   ```sh
+   cp .env.example .env
+   ```
+
+   В PowerShell вместо `cp` можно использовать `Copy-Item .env.example .env`. Не перезаписывайте существующий `.env` с настройками без резервной копии.
+
+2. Укажите в `.env` строку подключения к вашей базе:
+
+   ```dotenv
+   DATABASE_URL=postgresql://nightlink:nightlink@127.0.0.1:5432/nightlink
+   DEMO_AUTH_ENABLED=true
+   GATEWAY_ADAPTER=demo
+   ```
+
+   Это пример **только для локальной базы** из Compose. Для своего PostgreSQL замените пользователя, пароль, порт и имя базы; специальные символы в компонентах URL необходимо URL-кодировать. Важно: если приложение запущено на компьютере, а не в контейнере, используйте `127.0.0.1`, а не имя контейнера `db`.
+
+3. Установите зависимости, примените миграции и запустите приложение:
+
+   ```sh
+   npm ci
+   npx drizzle-kit migrate
+   npm exec -- tsx scripts/seed.ts
+   npm run dev
+   ```
+
+   Откройте <http://localhost:3000>. `seed.ts` необязателен: каталог также создаётся при первом обращении к `/api/plans`.
+
+4. В отдельном терминале из корня проекта запустите воркер очереди:
+
+   ```sh
+   npm run worker
+   ```
+
+   Если нужен бот, настройте `.env` и запустите в третьем терминале `npm run bot`. Веб-приложение, воркер и бот читают переменные из `.env`; после изменения файла перезапустите соответствующие процессы. `Ctrl+C` останавливает процесс в текущем терминале.
+
+## Настройка Telegram-бота и Mini App
+
+1. Создайте бота через [@BotFather](https://t.me/BotFather) командой `/newbot`. Запишите полученный токен в локальный `.env` как `TELEGRAM_BOT_TOKEN`. Не публикуйте его и не добавляйте `.env` в Git.
+2. Предоставьте приложению публичный **HTTPS**-адрес с действительным сертификатом, доступный Telegram: например, через HTTPS-туннель к локальному порту `3000` или развёрнутый тестовый хост. `localhost` на компьютере разработчика не является адресом, доступным пользователю Telegram.
+3. Укажите этот адрес в `NIGHTLINK_PUBLIC_URL`. При необходимости отдельный адрес Mini App можно задать через `TELEGRAM_WEBAPP_URL`. Имя `NIGHTLINK_PUBLIC_URL` сохранено для совместимости, несмотря на новое название продукта.
+4. Перезапустите веб-приложение и бота (`npm run bot` либо `docker compose up -d --build`). Бот регистрирует команды и кнопку меню. Откройте бота в Telegram и отправьте `/start`, затем нажмите кнопку приложения.
+5. Для реферальных ссылок задайте `TELEGRAM_BOT_USERNAME` без `@`. Если в BotFather настроено короткое имя Mini App, добавьте `TELEGRAM_MINI_APP_SHORT_NAME` для прямых ссылок.
+
+Не запускайте одновременно несколько экземпляров long-polling бота с одним токеном: они будут конкурировать за обновления. Для локального тестирования рекомендуется отдельный тестовый бот. Реальная работа через Telegram зависит от доступности Telegram API и публичного HTTPS-адреса.
+
+## Переменные окружения
+
+Шаблон находится в [`.env.example`](.env.example). Значения ниже задаются в `.env` при запуске Node.js напрямую. Compose передаёт в контейнеры только перечисленные в `compose.yaml` переменные.
+
+| Переменная | Назначение |
+| --- | --- |
+| `DATABASE_URL` | Строка подключения к PostgreSQL. Для Compose адрес базы внутри контейнеров задан в `compose.yaml`. |
+| `DEMO_AUTH_ENABLED` | Локальные демосессии; `true` запрещён при `NODE_ENV=production`. |
+| `GATEWAY_ADAPTER` | `demo` включает только локальный имитатор и только вне production; без него выдача и отзыв демодоступа не работают. |
+| `TELEGRAM_BOT_TOKEN` | Токен бота и ключ проверки `initData`; храните в секрете. |
+| `NIGHTLINK_PUBLIC_URL`, `TELEGRAM_WEBAPP_URL` | Публичный HTTPS-адрес приложения и необязательное переопределение адреса Mini App. |
+| `TELEGRAM_BOT_USERNAME`, `TELEGRAM_MINI_APP_SHORT_NAME` | Имя бота и необязательное короткое имя Mini App для реферальных ссылок. |
+| `SUPPORT_TELEGRAM_URL`, `SUPPORT_EMAIL` | Необязательные контакты поддержки в интерфейсе. |
+| `ADMIN_TELEGRAM_IDS` | Числовые Telegram ID администраторов через запятую. |
+| `UPSTREAM_ENCRYPTION_KEY` | Отдельный 32-байтный ключ в виде 64 шестнадцатеричных символов для шифрования upstream-ссылок. |
+| `SUBSCRIPTION_TOKEN_ENCRYPTION_KEY` | Отдельный ключ шифрования персональных ссылок. При локальном запуске может быть выведен из `DATABASE_URL`; для production нужен отдельный секрет. Compose по умолчанию эту переменную в сервисы не передаёт. |
+
+Создать независимый ключ можно командой `openssl rand -hex 32`. Используйте **разные** ключи для подписок и upstream, храните их и резервные копии вне репозитория. Утрата ключа делает соответствующие зашифрованные данные недоступными. Не размещайте токены, ссылки подписки или учётные данные upstream в логах, скриншотах и обращениях в поддержку.
+
+## Демонстрационный сценарий
+
+1. Откройте локальное приложение вне Telegram или войдите в Mini App через бота. Если Telegram SDK не загрузился, вне production можно явно выбрать отдельную демосессию.
+2. В разделе «Баланс» выполните **демо**-пополнение через имитацию Platega или Rolly Pay либо один раз примените демопромокод `WELCOME100`.
+3. Выберите тариф и сценарий: успешная оплата, отмена, несовпадение суммы или сбой выдачи. Сумма списывается только с демобаланса; реальные деньги не используются.
+4. После успешной обработки появится персональная демо-ссылка. При продлении срок считается от более позднего из текущего времени и текущей даты окончания, а URL сохраняется. Ссылка не содержит рабочего узла и не подключает VPN.
+
+## Администрирование upstream
+
+1. Укажите в `.env` `ADMIN_TELEGRAM_IDS` и независимый `UPSTREAM_ENCRYPTION_KEY`; перезапустите веб-сервис. В Compose эти настройки передаются сервису `web`.
+2. Войдите **через Telegram Mini App** под одним из разрешённых ID и откройте «Профиль → Администрирование». Обычная демосессия прав администратора не получает.
+3. Добавляйте только ссылки, для коммерческого использования которых у вас есть разрешение. Поддерживается ограниченное подмножество VLESS/TCP Reality, VLESS WebSocket с TLS и Hysteria 2. Результат показывает безопасные метаданные, а исходные ссылки хранятся зашифрованными. Новые записи изначально выключены.
+
+Проверка касается только синтаксиса. Доступность узла, разрешение на использование и работа маршрутизации автоматически не подтверждаются; записи не применяются к шлюзу. Перед любым внешним развёртыванием настройте HTTPS и доверенный прокси, который корректно передаёт `Host` и `X-Forwarded-Proto` и не доверяет заголовкам от клиента.
+
+## Проверки и тесты
+
+В корне проекта:
+
+```sh
+npm test                                  # модульные и доступные интеграционные тесты
+npx next typegen                          # типы маршрутов Next.js
+npm exec tsc -- --noEmit --pretty false   # проверка TypeScript
+npm run lint                              # ESLint
+npm run build                             # production-сборка
+```
+
+Для сборки должен быть задан `DATABASE_URL` (например, в локальном `.env`); это не означает готовность приложения к production. При обычном `npm test` HTTP/БД-тесты **пропускаются**, если не заданы тестовые переменные. Чтобы запустить их, используйте отдельную одноразовую базу с миграциями и запущенное локальное приложение в деморежиме. Тесты создают и изменяют записи в базе — не направляйте их на рабочую базу.
+
+Для полной проверки дополнительно задайте в окружении тестов `NIGHTLINK_TEST_URL`, `NIGHTLINK_TEST_DATABASE_URL`, `NIGHTLINK_TEST_BOT_TOKEN`, `NIGHTLINK_TEST_ADMIN_ID`, `NIGHTLINK_TEST_NONADMIN_ID`. Токен и ID должны совпадать с тестовыми настройками сервера, а `ADMIN_TELEGRAM_IDS` на сервере должен содержать тестовый ID администратора, но не ID обычного пользователя. Также задайте серверу тестовый `UPSTREAM_ENCRYPTION_KEY`. Используйте только вымышленные токены и данные; проверка подписи здесь выполняется локально, реальный Telegram API не нужен.
+
+## Миграции и существующая база
+
+Для новой базы или базы с журналом миграций:
+
+```sh
 npx drizzle-kit migrate
-npm exec -- tsx scripts/seed.ts
-npm run dev
+# После изменения схемы — создать и проверить новую SQL-миграцию:
+npx drizzle-kit generate --name short_change_name
 ```
 
-In another terminal, run the worker if you want to observe queue recovery separately:
-
-```sh
-npm exec -- tsx scripts/worker.ts
-```
-
-When no `SUBSCRIPTION_TOKEN_ENCRYPTION_KEY` is configured, a local-development-only key is derived from `DATABASE_URL`. Production requires a separately managed 32-byte key; never reuse the local derivation.
-
-
-### Hydration and the Telegram SDK
-
-The Telegram SDK loads after hydration; session initialization waits for the SDK so that a slow load cannot accidentally create a demo session instead of a Telegram session. If loading fails, reload the page or explicitly open a separate local demo session outside production.
-
-Browser extensions can mutate the DOM before React loads. For example, `data-cursorland` and `cursor-hover` are inserted by the Cursorland extension, not NightLink. If hydration errors persist, disable that extension for the site or use a clean browser profile / private window without extensions.
-
-### Updating a database created with the older `drizzle-kit push`
-
-Back up the database first. Older Compose versions used `push` and have no migration journal, so **do not run `migrate` directly** against them. Stop the old web/worker/bot, set `DATABASE_URL` to that database, then run:
+Миграции находятся в `src/db/migrations`. Перед обновлением существующей базы делайте резервную копию и проверяйте SQL. Для старой базы, созданной через `drizzle-kit push` без журнала, не запускайте `migrate` вслепую: остановите приложение, сделайте резервную копию и для неизменённой старой схемы сначала выполните:
 
 ```sh
 npm exec -- tsx scripts/baseline-legacy.ts --confirm-legacy-push
 npx drizzle-kit migrate
 ```
 
-The baseline command checks for an untouched legacy schema and refuses an existing journal or partially upgraded database; for customized schemas, inspect and migrate manually instead. The migration preserves historical XTR amounts in legacy columns and keeps their currency, without converting Stars into rubles. Old XTR orders cannot be paid through the new flow. Existing catalog prices become demo RUB prices; custom legacy plans are disabled pending review.
+Скрипт откажется работать с неподходящей или частично обновлённой схемой; изменённую базу нужно анализировать отдельно. Старые суммы XTR сохраняются отдельно и не переводятся в рубли.
 
-### Referrals and account features
+## Структура проекта
 
-Set `TELEGRAM_BOT_USERNAME` for bot referral links and optionally `TELEGRAM_MINI_APP_SHORT_NAME` for direct Mini App links configured in BotFather. Only new accounts are attributed; signed Telegram `start_param` or a bot `/start` claim is used. Each simulated invitee top-up credits 25% to the referrer, rounded down to kopecks, atomically with the top-up. Referral rewards are demo-only and cannot be withdrawn. Partner applications are stored for manual review; no admin interface or automated approval exists. Email is stored **unverified** and notifications preferences are saved only: email confirmation and delivery are not implemented. Support contacts are optional environment settings. Legal text is intentionally marked unpublished.
+| Путь | Назначение |
+| --- | --- |
+| `src/app/` | Mini App, стили и обработчики API Next.js. |
+| `src/components/` | Компоненты интерфейса, включая админ-панель. |
+| `src/db/schema.ts`, `src/db/migrations/` | Схема PostgreSQL и миграции Drizzle. |
+| `src/lib/telegram.ts`, `src/lib/session.ts` | Работа с Telegram и серверными сессиями. |
+| `src/lib/provisioning.ts`, `src/lib/gateway.ts` | Очередь выдачи и демо-адаптер шлюза. |
+| `src/lib/upstream.ts` | Парсинг и шифрование upstream-ссылок. |
+| `scripts/bot.ts`, `scripts/worker.ts` | Бот и фоновый воркер. |
+| `public/brand/` | Логотип и иконка приложения. При отсутствии анимированного ассета используется CSS-индикатор с поддержкой уменьшенной анимации. |
+| `tests/` | Модульные и опциональные HTTP/БД-тесты. |
 
-## Demo flow
+## Возможные проблемы
 
-1. Open the app inside Telegram (bot button or menu button) to sign in via verified `initData`, or open it in a non-production Next.js runtime in a normal browser, where a server-issued demo session is created automatically.
-2. Open **Баланс** and simulate a Platega or Rolly Pay top-up (minimum 100 ₽), or redeem demo promo `WELCOME100` once. Then choose a tariff. The API accepts the plan code only; amount and duration come from the database catalog.
-3. On the confirmation screen choose one explicit simulator outcome:
-   - **Оплата успешна** — debits the demo RUB balance and queues one provisioning job.
-   - **Оплата отменена** — cancels the pending order without creating a payment.
-   - **Сбой выдачи доступа** — records payment and entitlement, then marks provisioning as support-required. Retry uses the same order and grant.
-   - **Несовпадение суммы** — returns a payment mismatch and does not grant access.
-4. The successful demo job creates a stable personal subscription URL. Copying it is supported; the endpoint intentionally returns a comment-only demo response, not an importable proxy node.
-5. Renewals extend from `max(now, current expiry)` in exact 24-hour days and keep the URL stable. The subscription page also has a clearly labeled local-only expiry simulator.
-
-Platega and Rolly Pay are **simulated**, not integrated: no payment, callback, card storage, withdrawal or real money movement occurs. Demo top-ups, promos and purchases are disabled in production.
-
-## Commands
-
-```sh
-# Apply checked-in migrations to a new or previously migrated database
-npx drizzle-kit migrate
-
-# Regenerate checked-in SQL migration artifacts after schema edits
-npx drizzle-kit generate --name nightlink_demo
-
-# Seed catalog and unconfigured health placeholders
-npm exec -- tsx scripts/seed.ts
-
-# Domain invariants (exact periods, renewal base, expiry boundary, order transitions)
-npm exec -- tsx --test tests/domain.test.ts
-
-# Durable demo worker
-npm exec -- tsx scripts/worker.ts
-
-# Telegram bot (long polling; exits cleanly without TELEGRAM_BOT_TOKEN)
-npm run bot
-
-# Domain + initData verification tests
-npm test
-
-# Required app validation
-npx next typegen
-npm exec tsc -- --noEmit --pretty false
-npm run build
-```
-
-## API contract (increment 1)
-
-All application JSON errors use `{ "error": { "code": "...", "message": "..." } }`. Account routes derive ownership from the server-side demo session cookie.
-
-| Method | Path | Purpose |
-| --- | --- | --- |
-| GET | `/api/openapi` | Machine-readable OpenAPI 3.1 contract |
-| GET | `/api/config` | Demo flags, Telegram auth flag, and separate health states |
-| GET | `/api/balance` | Own balance and transaction history |
-| POST | `/api/balance/topup` | Idempotent demo top-up via simulated Platega / Rolly Pay |
-| POST | `/api/balance/promo` | Redeem a demo promo once per user |
-| GET | `/api/referrals` | Referral links, invitees and demo commission |
-| POST | `/api/referrals/partner` | Save a partner application |
-| GET / PUT | `/api/profile` | Read profile and save unverified email / notification preferences |
-| GET | `/api/plans` | Server-owned RUB plan catalog (amounts in kopecks) |
-| POST | `/api/auth/telegram` | Verify Telegram Mini App `initData` and issue the session cookie |
-| POST | `/api/demo/session` | Local demo session only; disabled in production |
-| GET | `/api/me` | Own display name, subscription, safe latest order reference |
-| POST | `/api/orders` | Create an owned order using a plan code and idempotency key |
-| GET | `/api/orders/{id}` | Read an owned order only |
-| POST | `/api/orders/{id}/demo-pay` | Explicit demo success/cancel/mismatch/failure scenarios |
-| POST | `/api/orders/{id}/retry` | Retry a failed provisioning job owned by the session |
-| GET | `/api/me/subscription` | Re-deliver the owner's stable URL and lifecycle state |
-| POST | `/api/me/subscription/rotate-url` | Explicitly rotate that owner's URL; old URL is invalidated |
-| POST | `/api/demo/expire` | Local-only expiry/revocation scenario |
-| GET | `/sub/{token}` | Public opaque demo subscription endpoint; no-store |
-| GET | `/api/health` | PostgreSQL liveness check |
-
-## Data and state boundaries
-
-`users`, `plans`, `orders`, `payments`, `entitlements`, `entitlement_grants`, `gateway_credentials`, `subscription_urls`, `outbox_jobs`, `audit_events`, and `gateway_health` have separate responsibilities. A single entitlement row is the current aggregate; `entitlement_grants` is the unique-per-order duration ledger. Order/payment success and outbox enqueue happen in the same PostgreSQL transaction. Outbox work is idempotent by key, and the demo adapter's client reference is deterministic per user.
-
-The expiry worker records desired vs observed gateway state. Revocation jobs re-check the latest entitlement under a per-user PostgreSQL advisory lock, so a stale expiry job cannot override a later renewal. The demo adapter makes no network call and cannot terminate any live connection.
-
-## Security configuration
-
-- `DEMO_AUTH_ENABLED=true` is valid only outside production. If it is explicitly true when `NODE_ENV=production`, the server throws during initialization. In production the only login path is `POST /api/auth/telegram`, which verifies the Telegram `initData` HMAC with `TELEGRAM_BOT_TOKEN`, rejects stale `auth_date` (24 h), and rate-limits attempts; the session cookie itself is random with only its SHA-256 hash stored.
-- Production must set `SUBSCRIPTION_TOKEN_ENCRYPTION_KEY` to a dedicated 32-byte secret and `NIGHTLINK_PUBLIC_URL` to the HTTPS public origin. Do not commit either value.
-- The raw subscription token is not logged or stored in plaintext. The public endpoint stores/compares only the token hash; encrypted storage exists only for authenticated re-delivery.
-- The public subscription body is `Cache-Control: no-store`; profile access is a bearer secret. Do not put it in diagnostics or analytics.
-- The current rate limiter is process-local and suitable only for this single-process demo. Use a shared durable limiter before a horizontally scaled public deployment.
-
-## Architecture note
-
-The repository is a Next.js/Drizzle starter extended in place rather than replaced with a parallel FastAPI/Vite application. The web API is in `src/app/api`, schema in `src/db/schema.ts`, initData verification and Bot API client in `src/lib/telegram.ts`, session management in `src/lib/session.ts`, worker logic in `src/lib/provisioning.ts`, runnable worker in `scripts/worker.ts`, and the long-polling bot in `scripts/bot.ts`. Live Platega/Rolly Pay integration, webhook-mode bot operation, and a staging gateway integration are still not implemented.
-
-## Verification
-
-Optional integration test: run a development server with a **disposable** PostgreSQL database and set `NIGHTLINK_TEST_URL` and `NIGHTLINK_TEST_DATABASE_URL` when running `npm test`. It creates users and tests concurrent debits, idempotent top-ups, demo commission and promos.
-
-The automated tests cover exact 24-hour plan lengths, renewal from the later of now/current expiry, inclusive expiry, explicit order transition rules, and Telegram `initData` signature verification (valid, tampered, wrong token, stale, malformed). Run them with the command above. The route/database flows, including a full order placed through a Telegram-verified session, were exercised against a local PostgreSQL; the bot's graceful paths (missing token, unreachable Telegram API) were verified. No real Happ client import, VPN egress, ingress reachability, existing-connection teardown, Telegram payment, live bot notification delivery against `api.telegram.org`, or staging gateway test has been performed; see [limitations](docs/LIMITATIONS.md).
+- **Ошибка подключения к базе / `DATABASE_URL is required`**: проверьте `.env`, доступность PostgreSQL, порт, пользователя и то, что команды запущены из корня проекта. Затем примените миграции.
+- **Порт уже занят**: остановите другой сервер на `3000` или PostgreSQL на `5432`, либо измените соответствующие порты.
+- **Бот завершился без токена**: задайте `TELEGRAM_BOT_TOKEN` и перезапустите его. При ошибке `getMe` проверьте токен и доступность Telegram API, не публикуя секрет.
+- **Кнопка Telegram не открывает Mini App**: проверьте публичный HTTPS-адрес, сертификат, настройки URL и перезапуск бота. Адрес `localhost` из устройства пользователя указывает на само устройство.
+- **Не видно админ-раздел**: проверьте числовой ID в `ADMIN_TELEGRAM_IDS`, вход через настоящий Telegram и перезапуск веб-сервиса. Демосессия не является администратором.
+- **Демовыдача недоступна**: для локальных процессов установите `GATEWAY_ADAPTER=demo`; production намеренно не включает демо-адаптер.
+- **Ошибка загрузки SDK или гидратации**: обновите страницу, проверьте доступ к Telegram SDK и попробуйте чистый профиль браузера без расширений, изменяющих HTML. В локальном режиме можно выбрать отдельную демосессию.

@@ -393,3 +393,27 @@ export const partnerApplications = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
 );
+
+/** Admin-managed upstream credentials are encrypted, never sent to clients. */
+export const upstreamSources = pgTable("upstream_sources", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  label: text("label").notNull(),
+  createdBy: uuid("created_by").notNull().references(() => users.id, { onDelete: "restrict" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const upstreamOutbounds = pgTable("upstream_outbounds", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  sourceId: uuid("source_id").notNull().references(() => upstreamSources.id, { onDelete: "cascade" }),
+  encryptedLink: text("encrypted_link").notNull(),
+  fingerprint: text("fingerprint").notNull().unique(),
+  protocol: text("protocol").notNull(),
+  transport: text("transport").notNull(),
+  label: text("label").notNull(),
+  region: text("region").notNull().default(""),
+  status: text("status").notNull().default("unverified"),
+  enabled: boolean("enabled").notNull().default(false),
+  lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
+  lastError: text("last_error"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});

@@ -3,6 +3,8 @@ import { db } from "@/db";
 import { orders, outboxJobs } from "@/db/schema";
 import { jsonError, noStoreHeaders } from "@/lib/http";
 import { retryOutboxJob } from "@/lib/subscriptions";
+import { isDemoAuthEnabled } from "@/lib/demo-auth";
+import { isDemoGatewayEnabled } from "@/lib/gateway";
 import { requireUser } from "@/lib/route-auth";
 
 export const dynamic = "force-dynamic";
@@ -11,6 +13,7 @@ export async function POST(
   _request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
+  if (!isDemoAuthEnabled() || !isDemoGatewayEnabled()) return jsonError(403, "demo_disabled", "Демо-симуляция отключена.");
   const auth = await requireUser();
   if (!auth.user) return auth.response;
   const { id } = await context.params;
