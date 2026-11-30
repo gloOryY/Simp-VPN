@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
-import Script from "next/script";
+import { TelegramSdk } from "@/components/telegram-sdk";
 import { Providers } from "./providers";
 import "./globals.css";
 
@@ -22,7 +22,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="ru">
       <body>
-        <Script src="https://telegram.org/js/telegram-web-app.js" strategy="beforeInteractive" />
+        <TelegramSdk />
         <Providers>{children}</Providers>
       </body>
     </html>
