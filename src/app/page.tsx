@@ -409,7 +409,7 @@ export default function HomePage() {
         {view === "tab" && activeTab === "admin" && adminAccess.data?.admin && <AdminPanel onBack={() => goTab("profile")} />}
         {view === "tab" && activeTab === "info" && <InfoTab onBack={() => goTab("profile")} />}
         {view === "tab" && activeTab === "support" && (
-          <section className="view-content" aria-labelledby="support-title">
+          <section className="view-content support-view" aria-labelledby="support-title">
             <div className="page-heading"><p className="eyebrow">МЫ НА СВЯЗИ</p><h1 id="support-title">Поддержка</h1><p>Проверим состояние отдельно: входной сервер и upstream — не одно и то же.</p></div>
             <DemoBanner />
             <div className="health-list">
