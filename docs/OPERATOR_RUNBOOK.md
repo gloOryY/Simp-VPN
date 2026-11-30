@@ -17,7 +17,18 @@ docker compose down
 docker compose down -v
 ```
 
-The `migrate` service runs `drizzle-kit push` after PostgreSQL becomes healthy. Web and worker wait for the schema step. The catalog and two unconfigured health records are inserted idempotently by the seed command or the catalog API.
+The `migrate` service runs `drizzle-kit push` after PostgreSQL becomes healthy. Web and worker wait for the schema step. The `bot` service starts the long-polling Telegram bot; without `TELEGRAM_BOT_TOKEN` it exits cleanly and the rest of the stack is unaffected. The catalog and two unconfigured health records are inserted idempotently by the seed command or the catalog API.
+
+## Telegram bot
+
+```sh
+# Token from @BotFather; HTTPS origin Telegram can reach:
+#   TELEGRAM_BOT_TOKEN=...
+#   NIGHTLINK_PUBLIC_URL=https://your-domain.example
+npm run bot
+```
+
+The bot registers `/start`, `/app`, `/status`, `/help`, sets the chat menu button to the Mini App, and long-polls `getUpdates`. `/status` reads the caller's subscription only when they have signed in to the Mini App (matched by `users.telegram_id`). Provisioning outcomes push a best-effort message to Telegram users; failures to deliver never affect the outbox. If the process exits with `getMe failed`, the token is wrong or `api.telegram.org` is unreachable.
 
 ## Local seed and schema commands
 

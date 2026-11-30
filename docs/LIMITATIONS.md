@@ -3,7 +3,8 @@
 ## Verified in source / automated tests
 
 - The Next.js app uses PostgreSQL through Drizzle ORM; schema includes users, plan catalog, order snapshots, payment ledger, current entitlement, unique entitlement grants, gateway desired/observed state, encrypted re-delivery data, outbox, audit events, and separate ingress/upstream health records.
-- Demo session ownership is cookie-derived; customer APIs do not accept Telegram IDs or owner IDs from the request body.
+- Demo and Telegram session ownership is cookie-derived; customer APIs do not accept Telegram IDs or owner IDs from the request body. Telegram `initData` is verified server-side (HMAC with `TELEGRAM_BOT_TOKEN`, `auth_date` freshness, timing-safe compare) before a session is issued.
+- The long-polling bot implements `/start`, `/app`, `/status`, `/help`, the chat menu button, and best-effort provisioning notifications.
 - Order payment simulation is server priced and idempotent by order/charge; each order can grant duration at most once.
 - Renewal math uses exact 24-hour days and starts at `max(now, current expiry)`. Renewal does not rotate a subscription URL.
 - Expiry jobs re-check the latest entitlement under a per-user advisory lock before changing demo gateway state.
@@ -12,7 +13,7 @@
 
 ## Explicitly not implemented or not verified
 
-- No Python/FastAPI service, aiogram bot, Telegram WebApp `initData` authentication, bot commands, support-payment handler, or bot notifications in this increment. Demo auth is not production auth and is disabled in production.
+- No Python/FastAPI service, aiogram bot, webhook-mode bot operation, or support-payment handler in this increment. Demo auth is not production auth and is disabled in production; production login relies on the implemented Telegram `initData` verification. Bot notifications were verified only for graceful failure (unreachable `api.telegram.org`), not for live delivery.
 - No Telegram Stars invoice, pre-checkout handler, authoritative Telegram payment update, refund implementation, or real charge. The simulator never charges.
 - The catalog values 79 / 149 / 209 Stars are local demonstration values, not approved commercial pricing.
 - `demoGateway` is an in-memory-behavior simulation expressed through durable database records; it sends no network traffic and creates no actual VPN credential. No Moscow ingress, upstream exit, or real network topology is configured.

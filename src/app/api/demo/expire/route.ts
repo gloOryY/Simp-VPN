@@ -1,4 +1,4 @@
-import { requireDemoUser } from "@/lib/route-auth";
+import { requireUser } from "@/lib/route-auth";
 import { jsonError, noStoreHeaders } from "@/lib/http";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { expireDemoSubscriptionNow, getSubscriptionSnapshot } from "@/lib/subscriptions";
@@ -6,7 +6,7 @@ import { expireDemoSubscriptionNow, getSubscriptionSnapshot } from "@/lib/subscr
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
-  const auth = await requireDemoUser();
+  const auth = await requireUser();
   if (!auth.user) return auth.response;
   const limit = checkRateLimit(request, `demo-expire:${auth.user.id}`, 2, 60_000);
   if (!limit.allowed) return jsonError(429, "rate_limited", "Попробуйте позже.");

@@ -5,7 +5,7 @@ import { canTransitionOrder, renewalWindow } from "@/lib/domain";
 import { jsonError, noStoreHeaders, readJsonObject } from "@/lib/http";
 import { processOutboxJob } from "@/lib/provisioning";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { requireDemoUser } from "@/lib/route-auth";
+import { requireUser } from "@/lib/route-auth";
 import { sql } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +16,7 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = await requireDemoUser();
+  const auth = await requireUser();
   if (!auth.user) return auth.response;
   const limit = checkRateLimit(request, `demo-pay:${auth.user.id}`, 8, 60_000);
   if (!limit.allowed) return jsonError(429, "rate_limited", "Слишком много попыток оплаты.");
