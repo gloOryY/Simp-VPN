@@ -9,7 +9,7 @@ export async function GET() {
   const health = await demoGateway.getHealth();
   return Response.json(
     {
-      product: "NightLink",
+      product: "Simpsons VPN",
       environment: "demo",
       demoAuthEnabled: isDemoAuthEnabled(),
       demoPaymentsEnabled: isDemoAuthEnabled() && isDemoGatewayEnabled(),

@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AdminPanel } from "@/components/admin-panel";
 import { BalanceTab, ReferralsTab, ProfileTab, InfoTab } from "@/components/account-tabs";
@@ -307,8 +308,8 @@ export default function HomePage() {
       <main className="app-frame">
         <header className="topbar">
           <div className="brand-lockup">
-            <span className="brand-mark"><Icon name="moon" size={23} /></span>
-            <span className="brand-name">NightLink</span>
+            <span className="brand-mark"><Image src="/brand/app-icon.png" alt="" width={37} height={37} priority /></span>
+            <span className="brand-name">Simpsons VPN</span>
           </div>
           <div className="topbar-actions"><span className="environment-chip"><span className="environment-dot" />{tgEnv.failed ? "ОШИБКА SDK" : !tgEnv.ready ? "ПОДКЛЮЧЕНИЕ" : inTelegram ? "TELEGRAM MINI APP" : "ДЕМО-СРЕДА"}</span><button type="button" className="topbar-profile" onClick={() => goTab("profile")} aria-label="Профиль" title="Профиль"><Icon name="user" size={19} /></button></div>
         </header>
@@ -435,7 +436,7 @@ export default function HomePage() {
               <strong className="reference-code">{meQuery.data?.lastOrder?.reference ?? "Пока нет заказов"}</strong>
               <p>Состояние заказа: <strong>{orderStateLabel(meQuery.data?.lastOrder?.status)}</strong>. Для обращения достаточно номера и статуса — ссылка подписки и ключи не передаются.</p>
               {meQuery.data?.lastOrder?.reference && (
-                <button className="button button-quiet full-width" onClick={() => void copyValue(`NightLink · демо\nЗаказ: ${meQuery.data?.lastOrder?.reference}\nЗаказ: ${orderStateLabel(meQuery.data?.lastOrder?.status)}\nПодписка: ${subscription?.status ?? "неизвестно"}`, "Безопасная сводка скопирована.")}>
+                <button className="button button-quiet full-width" onClick={() => void copyValue(`Simpsons VPN · демо\nЗаказ: ${meQuery.data?.lastOrder?.reference}\nЗаказ: ${orderStateLabel(meQuery.data?.lastOrder?.status)}\nПодписка: ${subscription?.status ?? "неизвестно"}`, "Безопасная сводка скопирована.")}>
                   <Icon name="copy" size={17} />Скопировать сводку
                 </button>
               )}
@@ -586,7 +587,7 @@ function SubscriptionPanel({
       <section className={`subscription-card ${isExpired ? "subscription-expired" : ""}`}>
         <div className="subscription-card-head"><StatusPill status={status} /><span className="subscription-spark"><Icon name="spark" size={19} /></span></div>
         <p className="eyebrow">ВАШ ТАРИФ</p>
-        <h2>{subscription?.plan?.title ?? "NightLink"}</h2>
+        <h2>{subscription?.plan?.title ?? "Simpsons VPN"}</h2>
         <div className="expiry-display"><span>{isExpired ? "Закончилась" : "Действует до"}</span><strong>{formatDate(subscription?.expiresAt ?? null)} МСК</strong></div>
         <div className="subscription-card-foot"><span><Icon name="shield" size={15} />Профиль остаётся тем же при продлении</span><span>{subscription?.plan?.durationDays ?? "—"} дней</span></div>
       </section>

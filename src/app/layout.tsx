@@ -5,10 +5,11 @@ import { Providers } from "./providers";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "NightLink — подписка Happ VPN",
-  description: "Управление сроком подписки NightLink и личной ссылкой профиля.",
-  applicationName: "NightLink",
-  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "NightLink" },
+  title: "Simpsons VPN — подписка Happ VPN",
+  description: "Управление сроком подписки Simpsons VPN и личной ссылкой профиля.",
+  icons: { icon: "/brand/app-icon.png", apple: "/brand/app-icon.png" },
+  applicationName: "Simpsons VPN",
+  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "Simpsons VPN" },
 };
 
 export const viewport: Viewport = {

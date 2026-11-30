@@ -21,8 +21,8 @@ export async function notifyProvisioningOutcome(userId: string, outcome: "succee
 
     const text =
       outcome === "succeeded"
-        ? "✅ NightLink: доступ оформлен. Ссылка профиля уже ждёт вас в мини-аппе."
-        : "⚠️ NightLink: не удалось выдать доступ по заказу. Откройте приложение и повторите выдачу.";
+        ? "✅ Simpsons VPN: доступ оформлен. Ссылка профиля уже ждёт вас в мини-аппе."
+        : "⚠️ Simpsons VPN: не удалось выдать доступ по заказу. Откройте приложение и повторите выдачу.";
     const url = miniAppUrl();
     await telegramApi(
       "sendMessage",

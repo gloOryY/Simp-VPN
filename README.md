@@ -1,4 +1,4 @@
-# NightLink — increment 1 demo
+# Simpsons VPN — demo and staging preparation
 
 A Russian-language, mobile-first **Telegram bot + Telegram Mini App** subscription console for Happ. The repository ships a long-polling bot (`scripts/bot.ts`) with `/start`, `/app`, `/status` and `/help` commands, a chat menu button that opens the Mini App, order notifications, and Mini App login verified server-side against Telegram `initData`. The web app itself remains a Next.js App Router + PostgreSQL + Drizzle stack with TanStack Query, a database-backed outbox, a local demo session fallback, and an explicitly non-networked gateway adapter.
 
@@ -6,7 +6,7 @@ A Russian-language, mobile-first **Telegram bot + Telegram Mini App** subscripti
 
 - Telegram bot (long polling): command menu, welcome messages with a `web_app` button, persistent chat menu button, `/status` reading the caller's real subscription state, and best-effort push notifications when provisioning succeeds or fails permanently.
 - Telegram Mini App login: the client sends `initData` from the official `telegram-web-app.js` SDK to `POST /api/auth/telegram`; the server verifies the HMAC signature with `TELEGRAM_BOT_TOKEN`, enforces `auth_date` freshness (24 h default), and issues the shared HttpOnly session cookie. A forged or tampered payload is rejected with `401`.
-- Russian NightLink Mini App UI with Главная / Подписка / Баланс / Рефералы / Профиль, plus Support and Information, safe-area spacing, visible keyboard focus, reduced-motion support, and layouts designed for 320–460px widths.
+- Russian Simpsons VPN Mini App UI with Главная / Подписка / Баланс / Рефералы / Поддержка, plus Profile and Information, safe-area spacing, visible keyboard focus, reduced-motion support, and layouts designed for 320–460px widths.
 - Server catalog with exact 30 / 60 / 90 day periods and demo prices in rubles (299 / 499 / 699 ₽). Prices are snapshots on each order; they are not live Telegram prices.
 - Local-only demo cookie session, used automatically only outside Telegram. The cookie is HttpOnly and random; only its SHA-256 hash is stored. No client-provided Telegram ID is accepted anywhere.
 - Owned order retrieval, server-side price snapshots, duplicate-safe demo payment records, per-user renewal serialization, unique entitlement grants, a durable PostgreSQL outbox, retry/backoff state, and a polling worker.
@@ -59,7 +59,7 @@ When no `SUBSCRIPTION_TOKEN_ENCRYPTION_KEY` is configured, a local-development-o
 
 The Telegram SDK loads after hydration; session initialization waits for the SDK so that a slow load cannot accidentally create a demo session instead of a Telegram session. If loading fails, reload the page or explicitly open a separate local demo session outside production.
 
-Browser extensions can mutate the DOM before React loads. For example, `data-cursorland` and `cursor-hover` are inserted by the Cursorland extension, not NightLink. If hydration errors persist, disable that extension for the site or use a clean browser profile / private window without extensions.
+Browser extensions can mutate the DOM before React loads. For example, `data-cursorland` and `cursor-hover` are inserted by the Cursorland extension, not Simpsons VPN. If hydration errors persist, disable that extension for the site or use a clean browser profile / private window without extensions.
 
 ### Updating a database created with the older `drizzle-kit push`
 
@@ -175,3 +175,7 @@ The automated tests cover exact 24-hour plan lengths, renewal from the later of 
 ### Admin upstream store
 
 Set `ADMIN_TELEGRAM_IDS` and a dedicated `UPSTREAM_ENCRYPTION_KEY` as described in [the runbook](docs/OPERATOR_RUNBOOK.md). Only verified Telegram admins see the entry under Profile. Links are encrypted and never returned; source validation does not test connectivity, and nothing is sent to a gateway yet. Only authorized commercially usable upstream links may be added.
+
+### Branding and loader
+
+The supplied image is used as the app icon and in the Mini App header; `public/brand/logo-horizontal.png` is available for other placements. No 12-frame Homer animation was supplied, so the application uses its existing CSS spinner fallback with reduced-motion support.
