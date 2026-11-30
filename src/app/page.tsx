@@ -308,7 +308,7 @@ export default function HomePage() {
       <main className="app-frame">
         <header className="topbar">
           <div className="brand-lockup">
-            <span className="brand-mark"><Image src="/brand/app-icon.png" alt="" width={37} height={37} priority /></span>
+            <span className="brand-mark"><Image src="/brand/app-icon.png?v=2" alt="" width={37} height={37} priority /></span>
             <span className="brand-name">Simpsons VPN</span>
           </div>
           <div className="topbar-actions"><span className="environment-chip"><span className="environment-dot" />{tgEnv.failed ? "ОШИБКА SDK" : !tgEnv.ready ? "ПОДКЛЮЧЕНИЕ" : inTelegram ? "TELEGRAM MINI APP" : "ДЕМО-СРЕДА"}</span><button type="button" className="topbar-profile" onClick={() => goTab("profile")} aria-label="Профиль" title="Профиль"><Icon name="user" size={19} /></button></div>

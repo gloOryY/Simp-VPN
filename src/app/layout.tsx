@@ -7,7 +7,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Simpsons VPN — подписка Happ VPN",
   description: "Управление сроком подписки Simpsons VPN и личной ссылкой профиля.",
-  icons: { icon: "/brand/app-icon.png", apple: "/brand/app-icon.png" },
+  icons: { icon: "/brand/app-icon.png?v=2", apple: "/brand/app-icon.png?v=2" },
   applicationName: "Simpsons VPN",
   appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "Simpsons VPN" },
 };
