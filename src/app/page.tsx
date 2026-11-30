@@ -1,0 +1,569 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+
+type Plan = { id: string; code: string; title: string; durationDays: number; priceStars: number };
+type HealthItem = { state: string; note: string };
+type Subscription = {
+  status: "none" | "provisioning" | "active" | "expired" | "support_required";
+  plan: { title: string; durationDays: number } | null;
+  startsAt: string | null;
+  expiresAt: string | null;
+  profileUrl: string | null;
+  credentialState: string | null;
+  health: { ingress: HealthItem; upstream: HealthItem };
+  demo: boolean;
+};
+type Order = {
+  id: string;
+  reference: string;
+  status: string;
+  plan: { code: string; title: string; durationDays: number };
+  priceStars: number;
+  currency: string;
+  createdAt?: string;
+  paidAt?: string | null;
+  completedAt?: string | null;
+};
+type MeResponse = {
+  user: { displayName: string };
+  subscription: Subscription;
+  lastOrder: { id: string; reference: string; status: string } | null;
+  retryOrder: { id: string; reference: string; status: string } | null;
+};
+type AppConfig = {
+  environment: string;
+  demoAuthEnabled: boolean;
+  demoPaymentsEnabled: boolean;
+  liveConnectivity: boolean;
+  health: { ingress: HealthItem; upstream: HealthItem };
+};
+type DemoScenario = "success" | "cancelled" | "provisioning_failure" | "amount_mismatch";
+type View = "tab" | "plans" | "checkout" | "result";
+type Tab = "home" | "subscription" | "support";
+
+class ApiError extends Error {
+  code: string;
+  constructor(message: string, code = "request_failed") {
+    super(message);
+    this.code = code;
+  }
+}
+
+async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, {
+    ...init,
+    credentials: "same-origin",
+    cache: "no-store",
+    headers: {
+      "Content-Type": "application/json",
+      ...init?.headers,
+    },
+  });
+  const payload: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const error = payload && typeof payload === "object" && "error" in payload
+      ? (payload as { error?: { message?: string; code?: string } }).error
+      : undefined;
+    throw new ApiError(error?.message ?? "Не удалось выполнить запрос.", error?.code ?? "request_failed");
+  }
+  return payload as T;
+}
+
+function formatStars(amount: number) {
+  return `${amount} Stars`;
+}
+
+function formatDate(value: string | null) {
+  if (!value) return "—";
+  return new Intl.DateTimeFormat("ru-RU", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Europe/Moscow",
+  }).format(new Date(value));
+}
+
+function healthLabel(state: string) {
+  if (state === "healthy") return "Проверено";
+  if (state === "degraded") return "Есть сбой";
+  if (state === "unreachable") return "Недоступно";
+  return "Не настроено";
+}
+
+function orderStateLabel(state?: string) {
+  if (state === "pending") return "Ожидает оплаты";
+  if (state === "cancelled") return "Оплата отменена";
+  if (state === "paid" || state === "provisioning") return "Готовим доступ";
+  if (state === "provisioned") return "Оформлен · демо";
+  if (state === "provisioning_failed") return "Оплата записана · нужен повтор";
+  if (state === "refunded") return "Возврат проведён";
+  return "Нет заказа";
+}
+
+function Icon({ name, size = 20 }: { name: "moon" | "home" | "link" | "help" | "arrow" | "shield" | "copy" | "check" | "spark" | "refresh"; size?: number }) {
+  const common = { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true as const };
+  switch (name) {
+    case "moon": return <svg {...common}><path d="M20.4 15.4A8.8 8.8 0 0 1 8.6 3.6 8.9 8.9 0 1 0 20.4 15.4Z" /><path d="m16.8 4.2.5 1.5 1.5.5-1.5.5-.5 1.5-.5-1.5-1.5-.5 1.5-.5.5-1.5Z" /></svg>;
+    case "home": return <svg {...common}><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1V10Z" /></svg>;
+    case "link": return <svg {...common}><path d="M10 13.5a4.2 4.2 0 0 0 6.3.5l3-3a4.2 4.2 0 0 0-5.9-5.9l-1.7 1.7" /><path d="M14 10.5a4.2 4.2 0 0 0-6.3-.5l-3 3a4.2 4.2 0 0 0 5.9 5.9l1.7-1.7" /></svg>;
+    case "help": return <svg {...common}><circle cx="12" cy="12" r="9" /><path d="M9.6 9a2.5 2.5 0 1 1 4.7 1.2c-.8 1.2-2.3 1.4-2.3 3.3M12 17.2h.01" /></svg>;
+    case "arrow": return <svg {...common}><path d="M4.5 12h14M13 6.5l5.5 5.5-5.5 5.5" /></svg>;
+    case "shield": return <svg {...common}><path d="M12 3 19 6v5.2c0 4.7-2.9 8-7 9.8-4.1-1.8-7-5.1-7-9.8V6l7-3Z" /><path d="m9 12 2 2 4-4" /></svg>;
+    case "copy": return <svg {...common}><rect x="8" y="8" width="12" height="13" rx="2" /><path d="M16 8V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h2" /></svg>;
+    case "check": return <svg {...common}><path d="m5 12 4 4L19 6" /></svg>;
+    case "spark": return <svg {...common}><path d="m12 3 1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3Z" /><path d="m19 15 .8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z" /></svg>;
+    case "refresh": return <svg {...common}><path d="M20 7v5h-5" /><path d="M4.6 9A8 8 0 0 1 18.2 6L20 8M4 17v-5h5" /><path d="M19.4 15A8 8 0 0 1 5.8 18L4 16" /></svg>;
+  }
+}
+
+function StatusPill({ status }: { status: Subscription["status"] }) {
+  const label = status === "active" ? "Оформлена · демо"
+    : status === "provisioning" ? "Готовим доступ"
+      : status === "expired" ? "Срок завершён"
+        : status === "support_required" ? "Нужна помощь"
+          : "Пока без подписки";
+  const tone = status === "active" ? "pill-active" : status === "provisioning" ? "pill-progress" : status === "support_required" ? "pill-warn" : "pill-neutral";
+  return <span className={`status-pill ${tone}`}><span className="status-dot" />{label}</span>;
+}
+
+export default function HomePage() {
+  const queryClient = useQueryClient();
+  const [activeTab, setActiveTab] = useState<Tab>("home");
+  const [view, setView] = useState<View>("tab");
+  const [selectedPlan, setSelectedPlan] = useState<Plan | null>(null);
+  const [scenario, setScenario] = useState<DemoScenario>("success");
+  const [completedOrder, setCompletedOrder] = useState<Order | null>(null);
+  const [toast, setToast] = useState("");
+  const [copying, setCopying] = useState(false);
+
+  const configQuery = useQuery({
+    queryKey: ["app-config"],
+    queryFn: () => api<AppConfig>("/api/config"),
+  });
+  const plansQuery = useQuery({
+    queryKey: ["plans"],
+    queryFn: () => api<{ currency: string; plans: Plan[] }>("/api/plans"),
+  });
+  const sessionQuery = useQuery({
+    queryKey: ["demo-session"],
+    queryFn: () => api<{ user: { displayName: string }; demo: boolean }>("/api/demo/session", { method: "POST", body: "{}" }),
+    enabled: configQuery.data?.demoAuthEnabled === true,
+  });
+  const meQuery = useQuery({
+    queryKey: ["me"],
+    queryFn: () => api<MeResponse>("/api/me"),
+    enabled: sessionQuery.isSuccess,
+    refetchInterval: view === "tab" && activeTab === "subscription" ? 8_000 : false,
+  });
+
+  const createOrderMutation = useMutation({
+    mutationFn: (plan: Plan) => api<{ order: Order }>("/api/orders", {
+      method: "POST",
+      headers: { "Idempotency-Key": window.crypto.randomUUID() },
+      body: JSON.stringify({ planCode: plan.code }),
+    }),
+    onSuccess: (result) => {
+      setCompletedOrder(result.order);
+      setView("checkout");
+    },
+  });
+
+  const paymentMutation = useMutation({
+    mutationFn: ({ orderId, selectedScenario }: { orderId: string; selectedScenario: DemoScenario }) =>
+      api<{ order: Order; provisioning: { status: string; lastError: string | null } | null; duplicate: boolean }>(
+        `/api/orders/${orderId}/demo-pay`,
+        { method: "POST", body: JSON.stringify({ scenario: selectedScenario }) },
+      ),
+    onSuccess: async (result) => {
+      if (result.order) setCompletedOrder(result.order);
+      setView("result");
+      await queryClient.invalidateQueries({ queryKey: ["me"] });
+    },
+  });
+
+  const retryMutation = useMutation({
+    mutationFn: (orderId: string) => api<{ status: string }>(`/api/orders/${orderId}/retry`, { method: "POST", body: "{}" }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["me"] });
+      setToast("Повторная выдача завершена.");
+      window.setTimeout(() => setToast(""), 3_000);
+    },
+  });
+
+  const expireMutation = useMutation({
+    mutationFn: () => api<{ subscription: Subscription }>("/api/demo/expire", { method: "POST", body: "{}" }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["me"] });
+      setToast("Демо-доступ завершён, задание отзыва обработано.");
+      window.setTimeout(() => setToast(""), 3_500);
+    },
+    onError: (error) => notify(error.message),
+  });
+
+  const rotateMutation = useMutation({
+    mutationFn: () => api<{ profileUrl: string }>("/api/me/subscription/rotate-url", { method: "POST", body: "{}" }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["me"] });
+      setToast("Ссылка обновлена. Старая ссылка больше не работает.");
+      window.setTimeout(() => setToast(""), 3_500);
+    },
+    onError: (error) => notify(error.message),
+  });
+
+  const plans = plansQuery.data?.plans ?? [];
+  const subscription = meQuery.data?.subscription;
+  const currentStatus = subscription?.status ?? "none";
+  const latestOrder = completedOrder ?? null;
+  const canUseDemo = configQuery.data?.demoAuthEnabled === true && sessionQuery.isSuccess;
+  const selectedScenarioLabel = useMemo(() => ({
+    success: "Оплата прошла",
+    cancelled: "Оплата отменена",
+    provisioning_failure: "Ошибка выдачи",
+    amount_mismatch: "Проверка суммы",
+  }[scenario]), [scenario]);
+
+  function notify(message: string) {
+    setToast(message);
+    window.setTimeout(() => setToast(""), 3_500);
+  }
+
+  async function copyValue(value: string, message: string) {
+    setCopying(true);
+    try {
+      await navigator.clipboard.writeText(value);
+      notify(message);
+    } catch {
+      notify("Не удалось скопировать автоматически. Выделите ссылку вручную.");
+    } finally {
+      setCopying(false);
+    }
+  }
+
+  async function beginCheckout(plan: Plan) {
+    setSelectedPlan(plan);
+    setScenario("success");
+    try {
+      const result = await createOrderMutation.mutateAsync(plan);
+      setCompletedOrder(result.order);
+      setView("checkout");
+    } catch {
+      // TanStack Query keeps the actionable error for the plan screen.
+    }
+  }
+
+  function goTab(tab: Tab) {
+    setActiveTab(tab);
+    setView("tab");
+  }
+
+  const startButtonLabel = currentStatus === "active" ? "Продлить доступ" : "Выбрать тариф";
+  const retryOrderId = meQuery.data?.retryOrder?.id ?? (latestOrder?.status === "provisioning_failed" ? latestOrder.id : undefined);
+
+  return (
+    <div className="app-shell">
+      <div className="ambient ambient-one" />
+      <div className="ambient ambient-two" />
+      <main className="app-frame">
+        <header className="topbar">
+          <div className="brand-lockup">
+            <span className="brand-mark"><Icon name="moon" size={23} /></span>
+            <span className="brand-name">NightLink</span>
+          </div>
+          <span className="environment-chip"><span className="environment-dot" />ДЕМО-СРЕДА</span>
+        </header>
+
+        {view === "tab" && activeTab === "home" && (
+          <section className="view-content home-view" aria-labelledby="home-title">
+            <div className="hero-copy">
+              <p className="eyebrow">ЛИЧНОЕ ПРОСТРАНСТВО</p>
+              <h1 id="home-title">Связь, которая<br /><span>остаётся вашей.</span></h1>
+              <p className="hero-subtitle">Управляйте подпиской в одном месте. Без повторного импорта при продлении.</p>
+            </div>
+
+            <section className={`status-card ${currentStatus === "active" ? "status-card-active" : ""}`} aria-label="Статус подписки">
+              <div className="status-card-top">
+                <span className="card-label"><Icon name="shield" size={16} />МОЯ ПОДПИСКА</span>
+                <StatusPill status={currentStatus} />
+              </div>
+              {subscription?.status === "active" ? (
+                <>
+                  <div className="status-main"><strong>{subscription.plan?.title ?? "Доступ"}</strong><span>доступ оформлен</span></div>
+                  <div className="expiry-line"><span>Действует до</span><strong>{formatDate(subscription.expiresAt)} МСК</strong></div>
+                </>
+              ) : subscription?.status === "provisioning" ? (
+                <div className="status-main"><strong>Настраиваем подписку</strong><span>профиль скоро появится</span></div>
+              ) : subscription?.status === "expired" ? (
+                <div className="status-main"><strong>Пора продлить</strong><span>профиль сохранится после продления</span></div>
+              ) : subscription?.status === "support_required" ? (
+                <div className="status-main"><strong>Проверяем доступ</strong><span>заказ сохранён, требуется повтор</span></div>
+              ) : (
+                <div className="status-main"><strong>Начните с тарифа</strong><span>30, 60 или 90 дней на выбор</span></div>
+              )}
+              <div className="status-card-footer"><span className="demo-live-dot" />Демо · реальный VPN-шлюз не подключён</div>
+            </section>
+
+            <button className="button button-primary button-large" onClick={() => setView("plans")} disabled={!canUseDemo}>
+              <span>{startButtonLabel}</span><Icon name="arrow" size={19} />
+            </button>
+            {!canUseDemo && configQuery.data?.demoAuthEnabled === false && (
+              <div className="inline-notice" role="status">Демо-вход выключен в production. Запустите локально с <code>DEMO_AUTH_ENABLED=true</code>, чтобы проверить покупку.</div>
+            )}
+            {configQuery.isLoading && <div className="loading-line"><span className="spinner" />Подключаем приложение…</div>}
+            {configQuery.isError && <div className="inline-error">Не удалось загрузить настройки приложения. <button className="text-action" onClick={() => configQuery.refetch()}>Повторить</button></div>}
+            {sessionQuery.isError && configQuery.data?.demoAuthEnabled && (
+              <div className="inline-error">Не удалось открыть демо-сессию. <button className="text-action" onClick={() => sessionQuery.refetch()}>Повторить</button></div>
+            )}
+
+            <section className="how-card">
+              <div className="section-heading"><div><p className="eyebrow">ВСЁ ПРОСТО</p><h2>Как это работает</h2></div><span className="spark-badge"><Icon name="spark" size={17} /></span></div>
+              <ol className="steps-list">
+                <li><span className="step-number">01</span><div><strong>Выберите период</strong><small>30, 60 или 90 дней</small></div></li>
+                <li><span className="step-number">02</span><div><strong>Подтвердите заказ</strong><small>Здесь — только симуляция оплаты</small></div></li>
+                <li><span className="step-number">03</span><div><strong>Ссылка останется вашей</strong><small>Продление не меняет ссылку профиля</small></div></li>
+              </ol>
+            </section>
+
+            <div className="small-disclaimer"><Icon name="shield" size={15} /><span>Демо показывает управление подпиской, а не реальное VPN-подключение.</span></div>
+          </section>
+        )}
+
+        {view === "tab" && activeTab === "subscription" && (
+          <section className="view-content" aria-labelledby="subscription-title">
+            <div className="page-heading"><p className="eyebrow">ДОСТУП И ПРОФИЛЬ</p><h1 id="subscription-title">Подписка</h1><p>Срок, состояние и ваша ссылка — в одном месте.</p></div>
+            <DemoBanner />
+            {meQuery.isLoading && <LoadingCard label="Загружаем подписку…" />}
+            {meQuery.isError && <RetryCard label="Не удалось загрузить подписку." onRetry={() => meQuery.refetch()} />}
+            {!meQuery.isLoading && !meQuery.isError && (
+              <SubscriptionPanel
+                subscription={subscription}
+                canUseDemo={canUseDemo}
+                retryOrderId={retryOrderId}
+                retryPending={retryMutation.isPending}
+                onRetry={() => retryOrderId && retryMutation.mutate(retryOrderId)}
+                onChoose={() => setView("plans")}
+                onCopy={(value) => void copyValue(value, "Демо-ссылка скопирована. Она не подключает VPN.")}
+                onRotate={() => {
+                  if (window.confirm("Создать новую ссылку? Старая ссылка сразу перестанет работать.")) rotateMutation.mutate();
+                }}
+                onExpire={() => {
+                  if (window.confirm("Завершить подписку сейчас? Это только демонстрация состояния истечения.")) expireMutation.mutate();
+                }}
+                copying={copying}
+                rotatePending={rotateMutation.isPending}
+                expirePending={expireMutation.isPending}
+              />
+            )}
+          </section>
+        )}
+
+        {view === "tab" && activeTab === "support" && (
+          <section className="view-content" aria-labelledby="support-title">
+            <div className="page-heading"><p className="eyebrow">МЫ НА СВЯЗИ</p><h1 id="support-title">Поддержка</h1><p>Проверим состояние отдельно: входной сервер и upstream — не одно и то же.</p></div>
+            <DemoBanner />
+            <div className="health-list">
+              <HealthRow label="Входной сервер · ingress" item={subscription?.health.ingress ?? configQuery.data?.health.ingress} />
+              <HealthRow label="Разрешённый выход · upstream" item={subscription?.health.upstream ?? configQuery.data?.health.upstream} />
+            </div>
+            <section className="support-card">
+              <span className="support-icon"><Icon name="help" size={21} /></span>
+              <div><h2>Если не удаётся подключиться</h2><p>В демо-среде подключение не работает: шлюз не настроен. В реальной конфигурации сначала проверьте статус подписки и обновите профиль в Happ.</p></div>
+              <ol className="troubleshoot-list">
+                <li>Проверьте срок подписки и состояние заказа.</li>
+                <li>Сверьте, что в Happ добавлена актуальная ссылка.</li>
+                <li>При ошибке выдачи повторите операцию ниже.</li>
+              </ol>
+            </section>
+            {subscription?.status === "support_required" && retryOrderId && (
+              <button className="button button-secondary full-width" disabled={!canUseDemo || retryMutation.isPending} onClick={() => retryMutation.mutate(retryOrderId)}>
+                {retryMutation.isPending ? <><span className="spinner" />Повторяем выдачу…</> : "Повторить выдачу доступа"}
+              </button>
+            )}
+            {retryMutation.isError && <p className="inline-error" role="alert">{retryMutation.error.message}</p>}
+            <section className="reference-card">
+              <div className="reference-top"><span>Номер последнего заказа</span><Icon name="link" size={16} /></div>
+              <strong className="reference-code">{meQuery.data?.lastOrder?.reference ?? "Пока нет заказов"}</strong>
+              <p>Состояние заказа: <strong>{orderStateLabel(meQuery.data?.lastOrder?.status)}</strong>. Для обращения достаточно номера и статуса — ссылка подписки и ключи не передаются.</p>
+              {meQuery.data?.lastOrder?.reference && (
+                <button className="button button-quiet full-width" onClick={() => void copyValue(`NightLink · демо\nЗаказ: ${meQuery.data?.lastOrder?.reference}\nЗаказ: ${orderStateLabel(meQuery.data?.lastOrder?.status)}\nПодписка: ${subscription?.status ?? "неизвестно"}`, "Безопасная сводка скопирована.")}>
+                  <Icon name="copy" size={17} />Скопировать сводку
+                </button>
+              )}
+            </section>
+            <p className="support-contact-note">Контакт поддержки не настроен в этой демонстрации.</p>
+          </section>
+        )}
+
+        {view === "plans" && (
+          <section className="view-content" aria-labelledby="plans-title">
+            <button className="back-link" onClick={() => setView("tab")}><span aria-hidden="true">←</span> Назад</button>
+            <div className="page-heading compact-heading"><p className="eyebrow">ВЫБЕРИТЕ СРОК</p><h1 id="plans-title">Тарифы</h1><p>Точная длительность. Цена загружается из каталога сервера.</p></div>
+            <div className="demo-note"><span className="note-icon"><Icon name="spark" size={16} /></span><span>Тестовые цены в Stars. Реального списания нет.</span></div>
+            {plansQuery.isLoading && <LoadingCard label="Загружаем тарифы…" />}
+            {plansQuery.isError && <RetryCard label="Не удалось загрузить тарифы." onRetry={() => plansQuery.refetch()} />}
+            {plansQuery.data && (
+              <div className="plan-list">
+                {plans.map((plan, index) => (
+                  <article className={`plan-card ${index === 1 ? "plan-featured" : ""}`} key={plan.code}>
+                    {index === 1 && <span className="popular-label">ПОПУЛЯРНЫЙ ВЫБОР</span>}
+                    <div className="plan-card-main"><div><h2>{plan.durationDays}<small>дней</small></h2><p>{plan.durationDays === 30 ? "На месяц" : plan.durationDays === 60 ? "На два месяца" : "На три месяца"}</p></div><span className="plan-spark"><Icon name="spark" size={17} /></span></div>
+                    <div className="plan-divider" />
+                    <div className="plan-price-row"><div><span>Итого</span><strong>{formatStars(plan.priceStars)}</strong></div><button className="button button-primary plan-select" disabled={!canUseDemo || createOrderMutation.isPending} onClick={() => void beginCheckout(plan)}>
+                      {createOrderMutation.isPending && selectedPlan?.code === plan.code ? <span className="spinner" /> : <>Выбрать<Icon name="arrow" size={17} /></>}
+                    </button></div>
+                  </article>
+                ))}
+              </div>
+            )}
+            {createOrderMutation.isError && <div className="inline-error" role="alert">{createOrderMutation.error.message} <button className="text-action" onClick={() => plansQuery.refetch()}>Повторить</button></div>}
+            {!canUseDemo && configQuery.data?.demoAuthEnabled === false && <div className="inline-notice">Оформление доступно только в локальной демо-среде.</div>}
+            <p className="plan-footnote">Период считается точно по 24 часа на день. Продление начинается с текущего срока, если он ещё не закончился.</p>
+          </section>
+        )}
+
+        {view === "checkout" && (
+          <section className="view-content" aria-labelledby="checkout-title">
+            <button className="back-link" onClick={() => setView("plans")}><span aria-hidden="true">←</span> К тарифам</button>
+            <div className="page-heading compact-heading"><p className="eyebrow">ПРОВЕРЬТЕ ЗАКАЗ</p><h1 id="checkout-title">Подтверждение</h1><p>Перед запуском видны срок и итоговая сумма.</p></div>
+            <DemoBanner />
+            <section className="checkout-summary">
+              <div className="summary-line"><span>Тариф</span><strong>{completedOrder?.plan.title ?? selectedPlan?.title ?? "—"}</strong></div>
+              <div className="summary-line"><span>Длительность</span><strong>{completedOrder?.plan.durationDays ?? selectedPlan?.durationDays ?? 0} дней</strong></div>
+              <div className="summary-total"><span>Итого в демо-каталоге</span><strong>{formatStars(completedOrder?.priceStars ?? selectedPlan?.priceStars ?? 0)}</strong></div>
+            </section>
+            <fieldset className="scenario-fieldset">
+              <legend>Выберите результат симуляции</legend>
+              <label className={`scenario-option ${scenario === "success" ? "selected" : ""}`}><input type="radio" name="scenario" value="success" checked={scenario === "success"} onChange={() => setScenario("success")} /><span className="radio-mark" /><span><strong>Оплата успешна</strong><small>Демо-платёж и выдача доступа</small></span></label>
+              <label className={`scenario-option ${scenario === "cancelled" ? "selected" : ""}`}><input type="radio" name="scenario" value="cancelled" checked={scenario === "cancelled"} onChange={() => setScenario("cancelled")} /><span className="radio-mark" /><span><strong>Отменить оплату</strong><small>Заказ останется без списания</small></span></label>
+              <label className={`scenario-option ${scenario === "provisioning_failure" ? "selected" : ""}`}><input type="radio" name="scenario" value="provisioning_failure" checked={scenario === "provisioning_failure"} onChange={() => setScenario("provisioning_failure")} /><span className="radio-mark" /><span><strong>Сбой выдачи доступа</strong><small>Платёж записан, заказ ждёт повтора</small></span></label>
+              <label className={`scenario-option ${scenario === "amount_mismatch" ? "selected" : ""}`}><input type="radio" name="scenario" value="amount_mismatch" checked={scenario === "amount_mismatch"} onChange={() => setScenario("amount_mismatch")} /><span className="radio-mark" /><span><strong>Несовпадение суммы</strong><small>Заказ должен быть отклонён без доступа</small></span></label>
+            </fieldset>
+            {paymentMutation.isError && <div className="inline-error" role="alert">{paymentMutation.error.message}</div>}
+            <button className="button button-primary button-large" disabled={!canUseDemo || !completedOrder || paymentMutation.isPending} onClick={() => completedOrder && paymentMutation.mutate({ orderId: completedOrder.id, selectedScenario: scenario })}>
+              {paymentMutation.isPending ? <><span className="spinner" />Обрабатываем…</> : <><span>Запустить: {selectedScenarioLabel}</span><Icon name="arrow" size={19} /></>}
+            </button>
+            <p className="safe-caption"><Icon name="shield" size={15} />Симуляция не открывает Telegram Invoice и не списывает Stars.</p>
+          </section>
+        )}
+
+        {view === "result" && (
+          <section className="view-content" aria-labelledby="result-title">
+            <div className={`result-icon ${completedOrder?.status === "provisioning_failed" ? "result-icon-warn" : completedOrder?.status === "cancelled" ? "result-icon-neutral" : ""}`}>
+              {completedOrder?.status === "provisioning_failed" ? <Icon name="help" size={28} /> : completedOrder?.status === "cancelled" ? <span>×</span> : <Icon name="check" size={29} />}
+            </div>
+            <div className="result-heading"><p className="eyebrow">ДЕМО-СЦЕНАРИЙ ЗАВЕРШЁН</p><h1 id="result-title">{completedOrder?.status === "provisioned" ? "Доступ оформлен" : completedOrder?.status === "provisioning_failed" ? "Нужен повтор" : completedOrder?.status === "cancelled" ? "Оплата отменена" : "Сценарий обработан"}</h1><p>{completedOrder?.status === "provisioned" ? "Заказ сохранён, тестовая ссылка создана." : completedOrder?.status === "provisioning_failed" ? "Платёж в демо записан, но шлюз не выдал доступ. Это видно и доступно для повтора." : completedOrder?.status === "cancelled" ? "Платёж не создан, доступ не продлён." : "Сверьте статус заказа ниже."}</p></div>
+            {completedOrder && <section className="result-order"><div className="summary-line"><span>Номер заказа</span><strong className="reference-code">{completedOrder.reference}</strong></div><div className="summary-line"><span>Срок</span><strong>{completedOrder.plan.durationDays} дней</strong></div><div className="summary-line"><span>Сумма</span><strong>{formatStars(completedOrder.priceStars)}</strong></div><div className="summary-line"><span>Состояние</span><strong>{completedOrder.status === "provisioned" ? "Оформлен · демо" : completedOrder.status === "provisioning_failed" ? "Ошибка выдачи" : completedOrder.status === "cancelled" ? "Отменён" : completedOrder.status}</strong></div></section>}
+            <DemoBanner />
+            {completedOrder?.status === "provisioning_failed" && <button className="button button-secondary button-large" disabled={retryMutation.isPending} onClick={() => retryMutation.mutate(completedOrder.id)}>{retryMutation.isPending ? <><span className="spinner" />Повторяем выдачу…</> : "Повторить выдачу"}</button>}
+            {retryMutation.isError && <p className="inline-error" role="alert">{retryMutation.error.message}</p>}
+            <button className="button button-primary button-large" onClick={() => goTab(completedOrder?.status === "cancelled" ? "home" : "subscription")}>
+              {completedOrder?.status === "cancelled" ? "На главную" : "Перейти к подписке"}<Icon name="arrow" size={19} />
+            </button>
+            {completedOrder?.status === "cancelled" && <button className="button button-quiet full-width" onClick={() => setView("plans")}>Выбрать тариф ещё раз</button>}
+          </section>
+        )}
+      </main>
+
+      {view === "tab" && (
+        <nav className="bottom-nav" aria-label="Основная навигация">
+          <button className={activeTab === "home" ? "nav-item nav-active" : "nav-item"} onClick={() => goTab("home")} aria-current={activeTab === "home" ? "page" : undefined}><Icon name="home" size={20} /><span>Главная</span></button>
+          <button className={activeTab === "subscription" ? "nav-item nav-active" : "nav-item"} onClick={() => goTab("subscription")} aria-current={activeTab === "subscription" ? "page" : undefined}><Icon name="link" size={20} /><span>Подписка</span></button>
+          <button className={activeTab === "support" ? "nav-item nav-active" : "nav-item"} onClick={() => goTab("support")} aria-current={activeTab === "support" ? "page" : undefined}><Icon name="help" size={20} /><span>Поддержка</span></button>
+        </nav>
+      )}
+      {toast && <div className="toast-message" role="status" aria-live="polite"><span className="toast-check"><Icon name="check" size={15} /></span>{toast}</div>}
+    </div>
+  );
+}
+
+function DemoBanner() {
+  return <div className="demo-banner"><span className="banner-lock"><Icon name="shield" size={16} /></span><span><strong>Демо-режим</strong><small>Сеть не подключена. Это не VPN-доступ.</small></span></div>;
+}
+
+function LoadingCard({ label }: { label: string }) {
+  return <div className="loading-card"><span className="spinner" />{label}</div>;
+}
+
+function RetryCard({ label, onRetry }: { label: string; onRetry: () => void }) {
+  return <div className="retry-card"><p>{label}</p><button className="button button-secondary" onClick={onRetry}>Повторить</button></div>;
+}
+
+function HealthRow({ label, item }: { label: string; item?: HealthItem }) {
+  return <div className="health-row"><div><strong>{label}</strong><small>{item?.note ?? "Проверка ещё не выполнялась"}</small></div><span className={`health-state ${item?.state === "healthy" ? "health-good" : item?.state === "degraded" ? "health-warn" : ""}`}><span className="health-dot" />{healthLabel(item?.state ?? "unconfigured")}</span></div>;
+}
+
+function SubscriptionPanel({
+  subscription,
+  canUseDemo,
+  retryOrderId,
+  retryPending,
+  onRetry,
+  onChoose,
+  onCopy,
+  onRotate,
+  onExpire,
+  copying,
+  rotatePending,
+  expirePending,
+}: {
+  subscription?: Subscription;
+  canUseDemo: boolean;
+  retryOrderId?: string;
+  retryPending: boolean;
+  onRetry: () => void;
+  onChoose: () => void;
+  onCopy: (value: string) => void;
+  onRotate: () => void;
+  onExpire: () => void;
+  copying: boolean;
+  rotatePending: boolean;
+  expirePending: boolean;
+}) {
+  const status = subscription?.status ?? "none";
+  if (status === "none") {
+    return <section className="empty-card"><span className="empty-symbol"><Icon name="link" size={25} /></span><p className="eyebrow">ПОКА ПУСТО</p><h2>Здесь будет ваша подписка</h2><p>После выбора срока появится статус заказа, дата окончания и постоянная ссылка профиля.</p><button className="button button-primary full-width" onClick={onChoose} disabled={!canUseDemo}>Выбрать тариф<Icon name="arrow" size={18} /></button></section>;
+  }
+  if (status === "provisioning") {
+    return <section className="lifecycle-card"><span className="lifecycle-spinner"><span className="spinner" /></span><StatusPill status={status} /><h2>Готовим ваш профиль</h2><p>Платёж и задание выдачи сохранены. В демо это занимает пару секунд; если шлюз недоступен, заказ останется виден для повтора.</p><div className="progress-track"><span /></div><div className="progress-caption"><span>Заказ принят</span><span>Доступ готовится</span></div></section>;
+  }
+  if (status === "support_required") {
+    return <section className="lifecycle-card lifecycle-warn"><span className="lifecycle-symbol"><Icon name="help" size={24} /></span><StatusPill status={status} /><h2>Оплаченный заказ требует внимания</h2><p>Сбой выдачи не отменяет платёж. Повторный запуск использует тот же заказ и не добавляет срок дважды.</p>{retryOrderId && <button className="button button-secondary full-width" disabled={!canUseDemo || retryPending} onClick={onRetry}>{retryPending ? <><span className="spinner" />Повторяем…</> : "Повторить выдачу доступа"}</button>}</section>;
+  }
+
+  const isExpired = status === "expired";
+  return (
+    <>
+      <section className={`subscription-card ${isExpired ? "subscription-expired" : ""}`}>
+        <div className="subscription-card-head"><StatusPill status={status} /><span className="subscription-spark"><Icon name="spark" size={19} /></span></div>
+        <p className="eyebrow">ВАШ ТАРИФ</p>
+        <h2>{subscription?.plan?.title ?? "NightLink"}</h2>
+        <div className="expiry-display"><span>{isExpired ? "Закончилась" : "Действует до"}</span><strong>{formatDate(subscription?.expiresAt ?? null)} МСК</strong></div>
+        <div className="subscription-card-foot"><span><Icon name="shield" size={15} />Профиль остаётся тем же при продлении</span><span>{subscription?.plan?.durationDays ?? "—"} дней</span></div>
+      </section>
+      <div className="demo-warning"><span>i</span><p><strong>Это тестовая подписка.</strong> В демо нет управляемого ingress или VPN-ключа; ссылка ниже не подключает сеть.</p></div>
+      {subscription?.profileUrl && (
+        <section className="profile-card">
+          <div className="profile-heading"><span className="profile-link-icon"><Icon name="link" size={17} /></span><div><strong>Ссылка профиля</strong><small>Секретная ссылка · показывается только вам</small></div></div>
+          <div className="url-preview" title="Ссылка скрыта до копирования"><span>https://…/sub/••••••••••••</span><span className="url-lock"><Icon name="shield" size={14} /></span></div>
+          <button className="button button-primary full-width" disabled={copying} onClick={() => onCopy(subscription.profileUrl!)}><Icon name="copy" size={17} />{copying ? "Копируем…" : "Скопировать ссылку"}</button>
+          <details className="happ-instructions"><summary>Как добавить в Happ вручную</summary><ol><li>Скопируйте ссылку выше.</li><li>Откройте Happ и выберите добавление подписки по ссылке.</li><li>Вставьте адрес. Демо-ссылка не содержит рабочего VPN-профиля.</li></ol></details>
+          <div className="profile-actions"><button className="text-action" disabled={!canUseDemo || rotatePending} onClick={onRotate}>{rotatePending ? "Обновляем…" : "Сменить ссылку"}</button><span>Старая ссылка будет отозвана</span></div>
+        </section>
+      )}
+      <section className="connection-checks">
+        <p className="eyebrow">СОСТОЯНИЕ СЕТИ</p>
+        <HealthRow label="Ingress" item={subscription?.health.ingress} />
+        <HealthRow label="Upstream" item={subscription?.health.upstream} />
+      </section>
+      {isExpired ? (
+        <button className="button button-primary button-large" onClick={onChoose} disabled={!canUseDemo}>Продлить подписку<Icon name="arrow" size={19} /></button>
+      ) : (
+        <button className="button button-secondary full-width" onClick={onChoose} disabled={!canUseDemo}>Продлить без повторного импорта</button>
+      )}
+      {canUseDemo && !isExpired && <button className="demo-expire-action" disabled={expirePending} onClick={onExpire}>{expirePending ? "Завершаем…" : "Демо: смоделировать истечение"}</button>}
+    </>
+  );
+}

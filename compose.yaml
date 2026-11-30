@@ -1,0 +1,61 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: nightlink
+      POSTGRES_USER: nightlink
+      POSTGRES_PASSWORD: nightlink
+    ports:
+      - "5432:5432"
+    volumes:
+      - nightlink-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nightlink -d nightlink"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    build: .
+    command: ["npx", "drizzle-kit", "push"]
+    environment:
+      DATABASE_URL: postgresql://nightlink:nightlink@db:5432/nightlink
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  web:
+    build: .
+    command: ["npm", "run", "dev", "--", "--hostname", "0.0.0.0"]
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://nightlink:nightlink@db:5432/nightlink
+      DEMO_AUTH_ENABLED: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+    volumes:
+      - .:/app
+      - /app/node_modules
+    ports:
+      - "3000:3000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    build: .
+    command: ["npm", "exec", "--", "tsx", "scripts/worker.ts"]
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://nightlink:nightlink@db:5432/nightlink
+      DEMO_AUTH_ENABLED: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+    volumes:
+      - .:/app
+      - /app/node_modules
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  nightlink-postgres:

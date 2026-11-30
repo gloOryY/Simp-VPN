@@ -1,0 +1,28 @@
+# Increment-1 boundaries and limitations
+
+## Verified in source / automated tests
+
+- The Next.js app uses PostgreSQL through Drizzle ORM; schema includes users, plan catalog, order snapshots, payment ledger, current entitlement, unique entitlement grants, gateway desired/observed state, encrypted re-delivery data, outbox, audit events, and separate ingress/upstream health records.
+- Demo session ownership is cookie-derived; customer APIs do not accept Telegram IDs or owner IDs from the request body.
+- Order payment simulation is server priced and idempotent by order/charge; each order can grant duration at most once.
+- Renewal math uses exact 24-hour days and starts at `max(now, current expiry)`. Renewal does not rotate a subscription URL.
+- Expiry jobs re-check the latest entitlement under a per-user advisory lock before changing demo gateway state.
+- Subscription tokens are generated with 256 bits of randomness, stored as a SHA-256 lookup hash, and encrypted separately for owner re-delivery.
+- Domain tests cover exact period math, renewal base, inclusive expiry, and order transition rules.
+
+## Explicitly not implemented or not verified
+
+- No Python/FastAPI service, aiogram bot, Telegram WebApp `initData` authentication, bot commands, support-payment handler, or bot notifications in this increment. Demo auth is not production auth and is disabled in production.
+- No Telegram Stars invoice, pre-checkout handler, authoritative Telegram payment update, refund implementation, or real charge. The simulator never charges.
+- The catalog values 79 / 149 / 209 Stars are local demonstration values, not approved commercial pricing.
+- `demoGateway` is an in-memory-behavior simulation expressed through durable database records; it sends no network traffic and creates no actual VPN credential. No Moscow ingress, upstream exit, or real network topology is configured.
+- Ingress reachability and ingress-to-upstream health are separate fields but both remain `unconfigured`; neither has been probed. There are no LTE, carrier, or restricted-network availability claims.
+- `/sub/{token}` is a comment-only, no-store demo response. Happ's subscription formatting, `profile-title`, `announce`, `subscription-userinfo`, update behavior, and real-client import were not verified; the demo link must not be marketed as an importable working profile.
+- No upstream/provider credentials or provider subscription URL are present. No raw third-party configuration is copied or exposed.
+- Existing-connection teardown, immediate revoke, and a grace period cannot be evaluated because there is no live gateway. Expiry in the demo changes simulated state only.
+- The polling worker is provided, but there is no production-grade scheduler/lease monitoring, shared rate limiter, cross-region lock service, operator reconciliation console, or tested crash-injection suite yet.
+- No Telegram account farms, scraping, or upstream bot automation are part of this project.
+
+## Production rule
+
+Do not enable customer sales or claim VPN connectivity until a documented management adapter, approved upstream, verified Happ format, production Telegram auth/payment path, independent ingress/upstream health checks, expiry revocation tests, real-client validation, and operator procedures have all been completed.
