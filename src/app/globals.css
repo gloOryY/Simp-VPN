@@ -115,14 +115,14 @@ h1, h2, p { overflow-wrap: anywhere; }
 .demo-banner { display: flex; align-items: center; gap: 11px; margin: 0 0 16px; padding: 12px 13px; border: 1px solid rgba(255,198,93,.17); border-radius: 15px; background: linear-gradient(105deg, rgba(255,198,93,.075), rgba(255,198,93,.025)); }
 .banner-lock { display: grid; place-items: center; width: 32px; height: 32px; flex: 0 0 32px; border-radius: 11px; color: var(--amber); background: rgba(255,198,93,.1); }
 .demo-banner span:last-child { display: flex; flex-direction: column; gap: 3px; }
-.demo-banner strong { color: #f1d092; font-size: 11px; font-weight: 700; }
-.demo-banner small { color: #b2a080; font-size: 10px; }
+.demo-banner strong { color: #f1d092; font-size: 12px; font-weight: 700; }
+.demo-banner small { color: #c5b594; font-size: 12px; line-height: 1.45; }
 
 .empty-card, .lifecycle-card { padding: 25px 18px; border: 1px solid var(--line); border-radius: 20px; background: var(--card); text-align: center; }
 .empty-symbol, .lifecycle-symbol, .lifecycle-spinner { display: grid; place-items: center; width: 55px; height: 55px; margin: 0 auto 17px; border: 1px solid rgba(91,140,222,.2); border-radius: 18px; color: #8fb7ff; background: rgba(20,99,243,.1); }
 .empty-card .eyebrow { margin-bottom: 8px; }
-.empty-card h2, .lifecycle-card h2 { margin: 0; font-size: 19px; letter-spacing: -.035em; }
-.empty-card > p:not(.eyebrow), .lifecycle-card > p { margin: 10px auto 19px; max-width: 360px; color: var(--muted); font-size: 12px; line-height: 1.58; }
+.empty-card h2, .lifecycle-card h2 { margin: 0; font-size: 19px; font-weight: 670; line-height: 1.3; letter-spacing: -.035em; }
+.empty-card > p:not(.eyebrow), .lifecycle-card > p { margin: 10px auto 19px; max-width: 360px; color: var(--muted); font-size: 13px; line-height: 1.58; }
 .lifecycle-card > .status-pill { margin-bottom: 15px; }
 .lifecycle-card .lifecycle-spinner { margin-bottom: 15px; }
 .lifecycle-card .progress-track { height: 5px; overflow: hidden; margin-top: 22px; border-radius: 999px; background: rgba(255,255,255,.07); }
@@ -157,7 +157,7 @@ h1, h2, p { overflow-wrap: anywhere; }
 .profile-heading > div { display: flex; flex-direction: column; gap: 4px; }
 .profile-heading strong { font-size: 12px; }
 .profile-heading small { color: var(--muted); font-size: 9px; }
-.url-preview { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 42px; margin: 13px 0 10px; padding: 0 11px; border: 1px solid rgba(123,155,205,.12); border-radius: 11px; color: #9aa9c0; background: rgba(3,9,18,.45); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; }
+.url-preview { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 42px; margin: 13px 0 10px; padding: 0 11px; border: 1px solid rgba(123,155,205,.12); border-radius: 11px; color: #9aa9c0; background: rgba(3,9,18,.45); font-family: inherit; font-size: 10px; }
 .url-lock { color: #7991b5; }
 .happ-instructions { margin-top: 12px; border-top: 1px solid var(--line); color: #a9b6ca; }
 .happ-instructions summary { min-height: 44px; display: flex; align-items: center; color: #b6c8e5; font-size: 11px; font-weight: 620; cursor: pointer; }
@@ -173,6 +173,9 @@ h1, h2, p { overflow-wrap: anywhere; }
 .health-row strong { font-size: 11px; font-weight: 620; }
 .health-row small { color: #8290a6; font-size: 9px; line-height: 1.35; }
 .health-state { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; color: #bdac86; font-size: 9px; white-space: nowrap; }
+.support-view .health-row strong { font-size: 13px; line-height: 1.4; }
+.support-view .health-row small { color: #a3adc0; font-size: 12px; line-height: 1.45; }
+.support-view .health-state { font-size: 12px; }
 .health-good { color: #91d6b4; }
 .health-warn { color: #f0c574; }
 .health-dot { width: 6px; height: 6px; border-radius: 50%; background: #bd9b55; }
@@ -229,16 +232,16 @@ h1, h2, p { overflow-wrap: anywhere; }
 .result-heading h1 { font-size: 27px; }
 .result-heading > p:last-child { margin: 9px auto 0; }
 .result-order { margin-top: 18px; }
-.support-card { display: grid; grid-template-columns: 37px 1fr; column-gap: 10px; padding: 16px; border: 1px solid var(--line); border-radius: 18px; background: linear-gradient(145deg, #131d2d, #101827); }
+.support-card { display: grid; grid-template-columns: 37px minmax(0, 1fr); column-gap: 10px; padding: 16px; border: 1px solid var(--line); border-radius: 18px; background: linear-gradient(145deg, #131d2d, #101827); }
 .support-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 11px; color: #8eb6ff; background: rgba(20,99,243,.12); }
-.support-card h2 { margin: 1px 0 6px; font-size: 13px; letter-spacing: -.015em; }
-.support-card p { margin: 0; color: var(--muted); font-size: 10px; line-height: 1.55; }
-.troubleshoot-list { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 7px; margin: 14px 0 0; padding: 13px 0 0 18px; border-top: 1px solid var(--line); color: #9ba8bc; font-size: 10px; line-height: 1.45; }
+.support-card h2 { margin: 1px 0 6px; font-size: 15px; font-weight: 670; line-height: 1.35; letter-spacing: -.015em; }
+.support-card p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.troubleshoot-list { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 7px; margin: 14px 0 0; padding: 13px 0 0 18px; border-top: 1px solid var(--line); color: #aebbd0; font-size: 13px; line-height: 1.5; }
 .reference-card { margin-top: 14px; padding: 15px; border: 1px solid var(--line); border-radius: 17px; background: rgba(16,24,39,.78); }
-.reference-top { display: flex; justify-content: space-between; align-items: center; color: #8593a9; font-size: 10px; }
+.reference-top { display: flex; justify-content: space-between; align-items: center; color: #a3adc0; font-size: 12px; }
 .reference-top svg { color: #779bd5; }
-.reference-code { display: block; margin: 10px 0; color: #dce7f8; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; letter-spacing: .02em; }
-.reference-card p { margin: 0 0 11px; color: #8896ab; font-size: 9px; line-height: 1.5; }
+.reference-code { display: block; margin: 10px 0; color: #dce7f8; font-family: inherit; font-size: 14px; font-weight: 670; overflow-wrap: anywhere; }
+.reference-card p { margin: 0 0 11px; color: var(--muted); font-size: 13px; line-height: 1.55; }
 .reference-card .button { min-height: 44px; }
 .support-contact-note { margin: 15px 0; color: #75839a; font-size: 10px; text-align: center; }
 
