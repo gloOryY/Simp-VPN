@@ -16,6 +16,8 @@ export async function GET() {
       telegramAuthEnabled: Boolean(getBotToken()),
       miniAppUrl: getBotToken() ? miniAppUrl() : null,
       liveConnectivity: false,
+      supportTelegramUrl: /^https:\/\/t\.me\/[A-Za-z0-9_]{5,32}$/.test(process.env.SUPPORT_TELEGRAM_URL ?? "") ? process.env.SUPPORT_TELEGRAM_URL : null,
+      supportEmail: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(process.env.SUPPORT_EMAIL ?? "") ? process.env.SUPPORT_EMAIL : null,
       health,
     },
     { headers: noStoreHeaders() },

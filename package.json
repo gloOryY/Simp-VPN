@@ -9,7 +9,7 @@
     "worker": "tsx scripts/worker.ts",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/domain.test.ts tests/telegram.test.ts"
+    "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.4",

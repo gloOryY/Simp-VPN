@@ -12,7 +12,7 @@ const apiDocument = {
   info: {
     title: "NightLink demo API",
     version: "0.1.0",
-    description: "Contract with Telegram Mini App initData login and demo payment simulation; no live VPN or Stars billing.",
+    description: "Contract with Telegram Mini App initData login and demo balance payment simulation; no live VPN or payment gateway.",
   },
   servers: [{ url: "/", description: "Current NightLink origin" }],
   paths: {
@@ -77,6 +77,12 @@ const apiDocument = {
         },
       },
     },
+    "/api/balance": { get: { summary: "Read RUB balance and ledger", security: [{ SessionCookie: [] }], responses: { "200": { description: "Balance in kopecks and recent transactions" }, "401": errorResponse } } },
+    "/api/balance/topup": { post: { summary: "Simulate Platega or Rolly Pay top-up (development only)", security: [{ SessionCookie: [] }], parameters: [{ in: "header", name: "Idempotency-Key", required: true, schema: { type: "string", minLength: 16, maxLength: 80 } }], requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["amountKopecks", "provider"], properties: { amountKopecks: { type: "integer", minimum: 10000, maximum: 10000000 }, provider: { enum: ["platega", "rolly"] } } } } } }, responses: { "200": { description: "Simulated credit" }, "400": errorResponse, "403": errorResponse, "409": errorResponse } } },
+    "/api/balance/promo": { post: { summary: "Redeem a demo promo code (development only)", security: [{ SessionCookie: [] }], requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["code"], properties: { code: { type: "string" } } } } } }, responses: { "200": { description: "Demo credit" }, "403": errorResponse, "409": errorResponse } } },
+    "/api/referrals": { get: { summary: "Referral link, invitees and demo earnings", security: [{ SessionCookie: [] }], responses: { "200": { description: "Referral data" }, "401": errorResponse } } },
+    "/api/referrals/partner": { post: { summary: "Submit partner application", security: [{ SessionCookie: [] }], requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["description"], properties: { description: { type: "string", minLength: 10, maxLength: 2000 }, channel: { type: "string" }, company: { type: "string" }, site: { type: "string" }, expectedReferrals: { type: "string" }, desiredPercent: { type: "string" } } } } } }, responses: { "201": { description: "Application saved" }, "409": errorResponse } } },
+    "/api/profile": { get: { summary: "Read account and notification settings", security: [{ SessionCookie: [] }], responses: { "200": { description: "Profile" }, "401": errorResponse } }, put: { summary: "Save unverified email or notification preferences", security: [{ SessionCookie: [] }], requestBody: { required: true, content: { "application/json": { schema: { type: "object", properties: { email: { type: ["string", "null"] }, notificationSettings: { type: "object", description: "All notification settings; delivery is not implemented" } } } } } }, responses: { "200": { description: "Saved" }, "400": errorResponse } } },
     "/api/orders": {
       post: {
         summary: "Create an owned order from a server catalog plan",
@@ -196,19 +202,19 @@ const apiDocument = {
       },
       Plan: {
         type: "object",
-        required: ["id", "code", "title", "durationDays", "priceStars"],
+        required: ["id", "code", "title", "durationDays", "priceKopecks"],
         properties: {
           id: { type: "string", format: "uuid" },
           code: { type: "string" },
           title: { type: "string" },
           durationDays: { type: "integer", enum: [30, 60, 90] },
-          priceStars: { type: "integer", minimum: 0 },
+          priceKopecks: { type: "integer", minimum: 0 },
         },
       },
       PlanCatalog: {
         type: "object",
         required: ["currency", "plans"],
-        properties: { currency: { const: "XTR" }, plans: { type: "array", items: { $ref: "#/components/schemas/Plan" } } },
+        properties: { currency: { const: "RUB" }, plans: { type: "array", items: { $ref: "#/components/schemas/Plan" } } },
       },
       OrderCreateRequest: {
         type: "object",
@@ -226,14 +232,15 @@ const apiDocument = {
       },
       Order: {
         type: "object",
-        required: ["id", "reference", "status", "plan", "priceStars", "currency"],
+        required: ["id", "reference", "status", "plan", "priceKopecks", "currency"],
         properties: {
           id: { type: "string", format: "uuid" },
           reference: { type: "string" },
           status: { type: "string", enum: ["pending", "cancelled", "paid", "provisioning", "provisioned", "provisioning_failed", "refunded"] },
           plan: { type: "object", properties: { code: { type: "string" }, title: { type: "string" }, durationDays: { type: "integer" } } },
-          priceStars: { type: "integer" },
-          currency: { const: "XTR" },
+          priceKopecks: { type: ["integer", "null"], description: "RUB minor units; null for historical XTR orders" },
+          legacyPriceStars: { type: ["integer", "null"] },
+          currency: { enum: ["RUB", "XTR"] },
           createdAt: { type: "string", format: "date-time" },
           paidAt: { type: ["string", "null"], format: "date-time" },
         },

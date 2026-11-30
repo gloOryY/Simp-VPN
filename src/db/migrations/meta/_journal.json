@@ -8,6 +8,13 @@
       "when": 1796019915992,
       "tag": "0000_nightlink_demo_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796019915993,
+      "tag": "0001_balance",
+      "breakpoints": true
     }
   ]
 }

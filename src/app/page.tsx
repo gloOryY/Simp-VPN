@@ -1,6 +1,8 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { BalanceTab, ReferralsTab, ProfileTab, InfoTab } from "@/components/account-tabs";
+import { formatKopecks } from "@/lib/money";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   getServerTelegramEnv,
@@ -9,7 +11,7 @@ import {
   subscribeTelegramEnv,
 } from "@/lib/telegram-webapp";
 
-type Plan = { id: string; code: string; title: string; durationDays: number; priceStars: number };
+type Plan = { id: string; code: string; title: string; durationDays: number; priceKopecks: number };
 type HealthItem = { state: string; note: string };
 type Subscription = {
   status: "none" | "provisioning" | "active" | "expired" | "support_required";
@@ -26,7 +28,7 @@ type Order = {
   reference: string;
   status: string;
   plan: { code: string; title: string; durationDays: number };
-  priceStars: number;
+  priceKopecks: number;
   currency: string;
   createdAt?: string;
   paidAt?: string | null;
@@ -45,11 +47,13 @@ type AppConfig = {
   telegramAuthEnabled: boolean;
   miniAppUrl: string | null;
   liveConnectivity: boolean;
+  supportTelegramUrl: string | null;
+  supportEmail: string | null;
   health: { ingress: HealthItem; upstream: HealthItem };
 };
 type DemoScenario = "success" | "cancelled" | "provisioning_failure" | "amount_mismatch";
 type View = "tab" | "plans" | "checkout" | "result";
-type Tab = "home" | "subscription" | "support";
+type Tab = "home" | "subscription" | "balance" | "referrals" | "profile" | "support" | "info";
 
 class ApiError extends Error {
   code: string;
@@ -77,10 +81,6 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(error?.message ?? "Не удалось выполнить запрос.", error?.code ?? "request_failed");
   }
   return payload as T;
-}
-
-function formatStars(amount: number) {
-  return `${amount} Stars`;
 }
 
 function formatDate(value: string | null) {
@@ -195,6 +195,9 @@ export default function HomePage() {
     refetchInterval: view === "tab" && activeTab === "subscription" ? 8_000 : false,
   });
 
+  const homeBalance = useQuery({ queryKey: ["balance"], queryFn: () => api<{amountKopecks: number; transactions: unknown[]}>("/api/balance"), enabled: sessionQuery.isSuccess });
+  const homeReferrals = useQuery({ queryKey: ["referrals"], queryFn: () => api<{referrals: unknown[]}>("/api/referrals"), enabled: sessionQuery.isSuccess });
+
   const createOrderMutation = useMutation({
     mutationFn: (plan: Plan) => api<{ order: Order }>("/api/orders", {
       method: "POST",
@@ -217,6 +220,7 @@ export default function HomePage() {
       if (result.order) setCompletedOrder(result.order);
       setView("result");
       await queryClient.invalidateQueries({ queryKey: ["me"] });
+      await queryClient.invalidateQueries({ queryKey: ["balance"] });
     },
   });
 
@@ -253,7 +257,7 @@ export default function HomePage() {
   const subscription = meQuery.data?.subscription;
   const currentStatus = subscription?.status ?? "none";
   const latestOrder = completedOrder ?? null;
-  const canUseDemo = sessionQuery.isSuccess;
+  const canUseDemo = sessionQuery.isSuccess && configQuery.data?.demoPaymentsEnabled === true;
   const selectedScenarioLabel = useMemo(() => ({
     success: "Оплата прошла",
     cancelled: "Оплата отменена",
@@ -314,7 +318,7 @@ export default function HomePage() {
         {view === "tab" && activeTab === "home" && (
           <section className="view-content home-view" aria-labelledby="home-title">
             <div className="hero-copy">
-              <p className="eyebrow">ЛИЧНОЕ ПРОСТРАНСТВО</p>
+              <p className="eyebrow">{meQuery.data?.user.displayName ? `ЗДРАВСТВУЙТЕ, ${meQuery.data.user.displayName}` : "ЛИЧНОЕ ПРОСТРАНСТВО"}</p>
               <h1 id="home-title">Связь, которая<br /><span>остаётся вашей.</span></h1>
               <p className="hero-subtitle">Управляйте подпиской в одном месте. Без повторного импорта при продлении.</p>
             </div>
@@ -356,6 +360,7 @@ export default function HomePage() {
               <div className="inline-error">{inTelegram ? "Не удалось войти через Telegram." : "Не удалось открыть демо-сессию."} <button className="text-action" onClick={() => sessionQuery.refetch()}>Повторить</button></div>
             )}
 
+            <div className="account-grid"><button className="account-card account-tile" onClick={() => goTab("balance")}><strong>Баланс · {homeBalance.data ? formatKopecks(homeBalance.data.amountKopecks) : "—"}</strong><small>Пополнить и история →</small></button><button className="account-card account-tile" onClick={() => goTab("referrals")}><strong>Рефералы · {homeReferrals.data?.referrals.length ?? "—"}</strong><small>Пригласить друзей →</small></button></div>
             <section className="how-card">
               <div className="section-heading"><div><p className="eyebrow">ВСЁ ПРОСТО</p><h2>Как это работает</h2></div><span className="spark-badge"><Icon name="spark" size={17} /></span></div>
               <ol className="steps-list">
@@ -398,6 +403,10 @@ export default function HomePage() {
           </section>
         )}
 
+        {view === "tab" && activeTab === "balance" && <BalanceTab enabled={sessionQuery.isSuccess} demo={configQuery.data?.demoPaymentsEnabled === true} />}
+        {view === "tab" && activeTab === "referrals" && <ReferralsTab enabled={sessionQuery.isSuccess} />}
+        {view === "tab" && activeTab === "profile" && <ProfileTab enabled={sessionQuery.isSuccess} onSupport={() => goTab("support")} onInfo={() => goTab("info")} />}
+        {view === "tab" && activeTab === "info" && <InfoTab onBack={() => goTab("profile")} />}
         {view === "tab" && activeTab === "support" && (
           <section className="view-content" aria-labelledby="support-title">
             <div className="page-heading"><p className="eyebrow">МЫ НА СВЯЗИ</p><h1 id="support-title">Поддержка</h1><p>Проверим состояние отдельно: входной сервер и upstream — не одно и то же.</p></div>
@@ -431,7 +440,7 @@ export default function HomePage() {
                 </button>
               )}
             </section>
-            <p className="support-contact-note">Контакт поддержки не настроен в этой демонстрации.</p>
+            <section className="account-card"><h2>Связаться с поддержкой</h2>{configQuery.data?.supportTelegramUrl && <p><a href={configQuery.data.supportTelegramUrl} target="_blank" rel="noreferrer">Telegram поддержки ↗</a></p>}{configQuery.data?.supportEmail && <p><a href={`mailto:${configQuery.data.supportEmail}`}>{configQuery.data.supportEmail}</a></p>}{!configQuery.data?.supportTelegramUrl && !configQuery.data?.supportEmail && <p>Контакты поддержки пока не настроены.</p>}</section><button className="back-link" onClick={() => goTab("profile")}>← Профиль</button>
           </section>
         )}
 
@@ -439,7 +448,7 @@ export default function HomePage() {
           <section className="view-content" aria-labelledby="plans-title">
             <button className="back-link" onClick={() => setView("tab")}><span aria-hidden="true">←</span> Назад</button>
             <div className="page-heading compact-heading"><p className="eyebrow">ВЫБЕРИТЕ СРОК</p><h1 id="plans-title">Тарифы</h1><p>Точная длительность. Цена загружается из каталога сервера.</p></div>
-            <div className="demo-note"><span className="note-icon"><Icon name="spark" size={16} /></span><span>Тестовые цены в Stars. Реального списания нет.</span></div>
+            <div className="demo-note"><span className="note-icon"><Icon name="spark" size={16} /></span><span>Демо-цены в рублях. Оплата производится с демо-баланса.</span></div>
             {plansQuery.isLoading && <LoadingCard label="Загружаем тарифы…" />}
             {plansQuery.isError && <RetryCard label="Не удалось загрузить тарифы." onRetry={() => plansQuery.refetch()} />}
             {plansQuery.data && (
@@ -449,7 +458,7 @@ export default function HomePage() {
                     {index === 1 && <span className="popular-label">ПОПУЛЯРНЫЙ ВЫБОР</span>}
                     <div className="plan-card-main"><div><h2>{plan.durationDays}<small>дней</small></h2><p>{plan.durationDays === 30 ? "На месяц" : plan.durationDays === 60 ? "На два месяца" : "На три месяца"}</p></div><span className="plan-spark"><Icon name="spark" size={17} /></span></div>
                     <div className="plan-divider" />
-                    <div className="plan-price-row"><div><span>Итого</span><strong>{formatStars(plan.priceStars)}</strong></div><button className="button button-primary plan-select" disabled={!canUseDemo || createOrderMutation.isPending} onClick={() => void beginCheckout(plan)}>
+                    <div className="plan-price-row"><div><span>Итого</span><strong>{formatKopecks(plan.priceKopecks)}</strong></div><button className="button button-primary plan-select" disabled={!canUseDemo || createOrderMutation.isPending} onClick={() => void beginCheckout(plan)}>
                       {createOrderMutation.isPending && selectedPlan?.code === plan.code ? <span className="spinner" /> : <>Выбрать<Icon name="arrow" size={17} /></>}
                     </button></div>
                   </article>
@@ -470,7 +479,7 @@ export default function HomePage() {
             <section className="checkout-summary">
               <div className="summary-line"><span>Тариф</span><strong>{completedOrder?.plan.title ?? selectedPlan?.title ?? "—"}</strong></div>
               <div className="summary-line"><span>Длительность</span><strong>{completedOrder?.plan.durationDays ?? selectedPlan?.durationDays ?? 0} дней</strong></div>
-              <div className="summary-total"><span>Итого в демо-каталоге</span><strong>{formatStars(completedOrder?.priceStars ?? selectedPlan?.priceStars ?? 0)}</strong></div>
+              <div className="summary-total"><span>Итого в демо-каталоге</span><strong>{formatKopecks(completedOrder?.priceKopecks ?? selectedPlan?.priceKopecks ?? 0)}</strong></div>
             </section>
             <fieldset className="scenario-fieldset">
               <legend>Выберите результат симуляции</legend>
@@ -479,11 +488,11 @@ export default function HomePage() {
               <label className={`scenario-option ${scenario === "provisioning_failure" ? "selected" : ""}`}><input type="radio" name="scenario" value="provisioning_failure" checked={scenario === "provisioning_failure"} onChange={() => setScenario("provisioning_failure")} /><span className="radio-mark" /><span><strong>Сбой выдачи доступа</strong><small>Платёж записан, заказ ждёт повтора</small></span></label>
               <label className={`scenario-option ${scenario === "amount_mismatch" ? "selected" : ""}`}><input type="radio" name="scenario" value="amount_mismatch" checked={scenario === "amount_mismatch"} onChange={() => setScenario("amount_mismatch")} /><span className="radio-mark" /><span><strong>Несовпадение суммы</strong><small>Заказ должен быть отклонён без доступа</small></span></label>
             </fieldset>
-            {paymentMutation.isError && <div className="inline-error" role="alert">{paymentMutation.error.message}</div>}
+            {paymentMutation.isError && <div className="inline-error" role="alert">{paymentMutation.error.message} {paymentMutation.error instanceof ApiError && paymentMutation.error.code === "insufficient_balance" && <button className="text-action" onClick={() => goTab("balance")}>Пополнить баланс</button>}</div>}
             <button className="button button-primary button-large" disabled={!canUseDemo || !completedOrder || paymentMutation.isPending} onClick={() => completedOrder && paymentMutation.mutate({ orderId: completedOrder.id, selectedScenario: scenario })}>
               {paymentMutation.isPending ? <><span className="spinner" />Обрабатываем…</> : <><span>Запустить: {selectedScenarioLabel}</span><Icon name="arrow" size={19} /></>}
             </button>
-            <p className="safe-caption"><Icon name="shield" size={15} />Симуляция не открывает Telegram Invoice и не списывает Stars.</p>
+            <p className="safe-caption"><Icon name="shield" size={15} />Сумма списывается только с демо-баланса; реальных платежей нет.</p>
           </section>
         )}
 
@@ -493,7 +502,7 @@ export default function HomePage() {
               {completedOrder?.status === "provisioning_failed" ? <Icon name="help" size={28} /> : completedOrder?.status === "cancelled" ? <span>×</span> : <Icon name="check" size={29} />}
             </div>
             <div className="result-heading"><p className="eyebrow">ДЕМО-СЦЕНАРИЙ ЗАВЕРШЁН</p><h1 id="result-title">{completedOrder?.status === "provisioned" ? "Доступ оформлен" : completedOrder?.status === "provisioning_failed" ? "Нужен повтор" : completedOrder?.status === "cancelled" ? "Оплата отменена" : "Сценарий обработан"}</h1><p>{completedOrder?.status === "provisioned" ? "Заказ сохранён, тестовая ссылка создана." : completedOrder?.status === "provisioning_failed" ? "Платёж в демо записан, но шлюз не выдал доступ. Это видно и доступно для повтора." : completedOrder?.status === "cancelled" ? "Платёж не создан, доступ не продлён." : "Сверьте статус заказа ниже."}</p></div>
-            {completedOrder && <section className="result-order"><div className="summary-line"><span>Номер заказа</span><strong className="reference-code">{completedOrder.reference}</strong></div><div className="summary-line"><span>Срок</span><strong>{completedOrder.plan.durationDays} дней</strong></div><div className="summary-line"><span>Сумма</span><strong>{formatStars(completedOrder.priceStars)}</strong></div><div className="summary-line"><span>Состояние</span><strong>{completedOrder.status === "provisioned" ? "Оформлен · демо" : completedOrder.status === "provisioning_failed" ? "Ошибка выдачи" : completedOrder.status === "cancelled" ? "Отменён" : completedOrder.status}</strong></div></section>}
+            {completedOrder && <section className="result-order"><div className="summary-line"><span>Номер заказа</span><strong className="reference-code">{completedOrder.reference}</strong></div><div className="summary-line"><span>Срок</span><strong>{completedOrder.plan.durationDays} дней</strong></div><div className="summary-line"><span>Сумма</span><strong>{formatKopecks(completedOrder.priceKopecks)}</strong></div><div className="summary-line"><span>Состояние</span><strong>{completedOrder.status === "provisioned" ? "Оформлен · демо" : completedOrder.status === "provisioning_failed" ? "Ошибка выдачи" : completedOrder.status === "cancelled" ? "Отменён" : completedOrder.status}</strong></div></section>}
             <DemoBanner />
             {completedOrder?.status === "provisioning_failed" && <button className="button button-secondary button-large" disabled={retryMutation.isPending} onClick={() => retryMutation.mutate(completedOrder.id)}>{retryMutation.isPending ? <><span className="spinner" />Повторяем выдачу…</> : "Повторить выдачу"}</button>}
             {retryMutation.isError && <p className="inline-error" role="alert">{retryMutation.error.message}</p>}
@@ -509,7 +518,9 @@ export default function HomePage() {
         <nav className="bottom-nav" aria-label="Основная навигация">
           <button className={activeTab === "home" ? "nav-item nav-active" : "nav-item"} onClick={() => goTab("home")} aria-current={activeTab === "home" ? "page" : undefined}><Icon name="home" size={20} /><span>Главная</span></button>
           <button className={activeTab === "subscription" ? "nav-item nav-active" : "nav-item"} onClick={() => goTab("subscription")} aria-current={activeTab === "subscription" ? "page" : undefined}><Icon name="link" size={20} /><span>Подписка</span></button>
-          <button className={activeTab === "support" ? "nav-item nav-active" : "nav-item"} onClick={() => goTab("support")} aria-current={activeTab === "support" ? "page" : undefined}><Icon name="help" size={20} /><span>Поддержка</span></button>
+          <button className={activeTab === "balance" ? "nav-item nav-active" : "nav-item"} onClick={() => goTab("balance")} aria-current={activeTab === "balance" ? "page" : undefined}><span aria-hidden="true">◈</span><span>Баланс</span></button>
+          <button className={activeTab === "referrals" ? "nav-item nav-active" : "nav-item"} onClick={() => goTab("referrals")} aria-current={activeTab === "referrals" ? "page" : undefined}><span aria-hidden="true">♧</span><span>Рефералы</span></button>
+          <button className={["profile","support","info"].includes(activeTab) ? "nav-item nav-active" : "nav-item"} onClick={() => goTab("profile")} aria-current={activeTab === "profile" ? "page" : undefined}><Icon name="help" size={20} /><span>Профиль</span></button>
         </nav>
       )}
       {toast && <div className="toast-message" role="status" aria-live="polite"><span className="toast-check"><Icon name="check" size={15} /></span>{toast}</div>}

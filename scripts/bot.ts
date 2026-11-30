@@ -149,9 +149,21 @@ async function handle(message: TelegramMessage) {
   const command = text.split(/\s+/)[0]?.split("@")[0]?.toLowerCase() ?? "";
 
   switch (command) {
-    case "/start":
+    case "/start": {
+      const match = /^ref([a-f0-9]{18})$/.exec(text.split(/\s+/)[1] ?? "");
+      if (match && message.from && message.chat.type === "private") {
+        const { eq } = await import("drizzle-orm");
+        const { db } = await import("@/db");
+        const { users, referralClaims } = await import("@/db/schema");
+        const [existing] = await db.select({id:users.id}).from(users).where(eq(users.telegramId,String(fromId)));
+        const [referrer] = await db.select({telegramId:users.telegramId}).from(users).where(eq(users.referralCode,match[1]));
+        if (!existing && referrer && referrer.telegramId !== String(fromId)) await db.insert(referralClaims).values({telegramId:String(fromId),referralCode:match[1]}).onConflictDoNothing();
+      }
+      await send(chatId, START_TEXT, true);
+      return;
+    }
     case "/help":
-      await send(chatId, command === "/start" ? START_TEXT : HELP_TEXT, command === "/start");
+      await send(chatId, HELP_TEXT);
       return;
     case "/app":
       if (webAppUrl) {
