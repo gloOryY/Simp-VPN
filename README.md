@@ -171,3 +171,7 @@ The repository is a Next.js/Drizzle starter extended in place rather than replac
 Optional integration test: run a development server with a **disposable** PostgreSQL database and set `NIGHTLINK_TEST_URL` and `NIGHTLINK_TEST_DATABASE_URL` when running `npm test`. It creates users and tests concurrent debits, idempotent top-ups, demo commission and promos.
 
 The automated tests cover exact 24-hour plan lengths, renewal from the later of now/current expiry, inclusive expiry, explicit order transition rules, and Telegram `initData` signature verification (valid, tampered, wrong token, stale, malformed). Run them with the command above. The route/database flows, including a full order placed through a Telegram-verified session, were exercised against a local PostgreSQL; the bot's graceful paths (missing token, unreachable Telegram API) were verified. No real Happ client import, VPN egress, ingress reachability, existing-connection teardown, Telegram payment, live bot notification delivery against `api.telegram.org`, or staging gateway test has been performed; see [limitations](docs/LIMITATIONS.md).
+
+### Admin upstream store
+
+Set `ADMIN_TELEGRAM_IDS` and a dedicated `UPSTREAM_ENCRYPTION_KEY` as described in [the runbook](docs/OPERATOR_RUNBOOK.md). Only verified Telegram admins see the entry under Profile. Links are encrypted and never returned; source validation does not test connectivity, and nothing is sent to a gateway yet. Only authorized commercially usable upstream links may be added.

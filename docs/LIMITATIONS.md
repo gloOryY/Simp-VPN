@@ -28,3 +28,7 @@
 ## Production rule
 
 Do not enable customer sales or claim VPN connectivity until a documented management adapter, approved upstream, verified Happ format, production Telegram auth/payment path, independent ingress/upstream health checks, expiry revocation tests, real-client validation, and operator procedures have all been completed.
+
+## Staging admin preparation
+
+The upstream admin is an isolated credential store; parsing checks a conservative subset of URI syntax only and does not establish that an upstream is reachable, safe, licensed or compatible with any gateway. Stored sources are not applied to the demo adapter. AES-GCM encryption depends on a separately managed `UPSTREAM_ENCRYPTION_KEY`; loss of that key prevents recovery. An operator must configure trusted proxy headers and HTTPS for admin writes. There is no live gateway, health probe or production deployment validation in this increment.

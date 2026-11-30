@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { AdminPanel } from "@/components/admin-panel";
 import { BalanceTab, ReferralsTab, ProfileTab, InfoTab } from "@/components/account-tabs";
 import { formatKopecks } from "@/lib/money";
 import { useMemo, useState, useSyncExternalStore } from "react";
@@ -53,7 +54,7 @@ type AppConfig = {
 };
 type DemoScenario = "success" | "cancelled" | "provisioning_failure" | "amount_mismatch";
 type View = "tab" | "plans" | "checkout" | "result";
-type Tab = "home" | "subscription" | "balance" | "referrals" | "profile" | "support" | "info";
+type Tab = "home" | "subscription" | "balance" | "referrals" | "profile" | "support" | "info" | "admin";
 
 class ApiError extends Error {
   code: string;
@@ -188,6 +189,8 @@ export default function HomePage() {
     enabled: sessionQuery.isSuccess,
     refetchInterval: view === "tab" && activeTab === "subscription" ? 8_000 : false,
   });
+
+  const adminAccess = useQuery({ queryKey:["admin-access"], queryFn:() => api<{admin:boolean}>("/api/admin/access"), enabled: sessionQuery.isSuccess, retry:false });
 
   const homeBalance = useQuery({ queryKey: ["balance"], queryFn: () => api<{amountKopecks: number; transactions: unknown[]}>("/api/balance"), enabled: sessionQuery.isSuccess });
   const homeReferrals = useQuery({ queryKey: ["referrals"], queryFn: () => api<{referrals: unknown[]}>("/api/referrals"), enabled: sessionQuery.isSuccess });
@@ -401,7 +404,8 @@ export default function HomePage() {
 
         {view === "tab" && activeTab === "balance" && <BalanceTab enabled={sessionQuery.isSuccess} demo={configQuery.data?.demoPaymentsEnabled === true} />}
         {view === "tab" && activeTab === "referrals" && <ReferralsTab enabled={sessionQuery.isSuccess} />}
-        {view === "tab" && activeTab === "profile" && <ProfileTab enabled={sessionQuery.isSuccess} onSupport={() => goTab("support")} onInfo={() => goTab("info")} />}
+        {view === "tab" && activeTab === "profile" && <ProfileTab enabled={sessionQuery.isSuccess} onSupport={() => goTab("support")} onInfo={() => goTab("info")} onAdmin={adminAccess.data?.admin ? () => goTab("admin") : undefined} />}
+        {view === "tab" && activeTab === "admin" && adminAccess.data?.admin && <AdminPanel onBack={() => goTab("profile")} />}
         {view === "tab" && activeTab === "info" && <InfoTab onBack={() => goTab("profile")} />}
         {view === "tab" && activeTab === "support" && (
           <section className="view-content" aria-labelledby="support-title">
