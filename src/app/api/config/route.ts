@@ -1,5 +1,5 @@
 import { isDemoAuthEnabled } from "@/lib/demo-auth";
-import { demoGateway } from "@/lib/gateway";
+import { demoGateway, isDemoGatewayEnabled } from "@/lib/gateway";
 import { noStoreHeaders } from "@/lib/http";
 import { getBotToken, miniAppUrl } from "@/lib/telegram";
 
@@ -12,7 +12,7 @@ export async function GET() {
       product: "NightLink",
       environment: "demo",
       demoAuthEnabled: isDemoAuthEnabled(),
-      demoPaymentsEnabled: isDemoAuthEnabled(),
+      demoPaymentsEnabled: isDemoAuthEnabled() && isDemoGatewayEnabled(),
       telegramAuthEnabled: Boolean(getBotToken()),
       miniAppUrl: getBotToken() ? miniAppUrl() : null,
       liveConnectivity: false,

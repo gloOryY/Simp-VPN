@@ -1,3 +1,4 @@
+import { isDemoGatewayEnabled } from "@/lib/gateway";
 import { hashSubscriptionToken } from "@/lib/subscription-tokens";
 import { noStoreHeaders } from "@/lib/http";
 import { publicDemoProfile } from "@/lib/subscriptions";
@@ -20,6 +21,7 @@ export async function GET(
   request: Request,
   context: { params: Promise<{ token: string }> },
 ) {
+  if (!isDemoGatewayEnabled()) return textResponse("# Шлюз не настроен.\n", 503);
   const limit = checkRateLimit(request, "public-subscription", 30, 60_000);
   if (!limit.allowed) {
     return textResponse("# NightLink\n# Слишком много запросов. Попробуйте позже.\n", 429);

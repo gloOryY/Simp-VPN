@@ -32,3 +32,7 @@ Do not enable customer sales or claim VPN connectivity until a documented manage
 ## Staging admin preparation
 
 The upstream admin is an isolated credential store; parsing checks a conservative subset of URI syntax only and does not establish that an upstream is reachable, safe, licensed or compatible with any gateway. Stored sources are not applied to the demo adapter. AES-GCM encryption depends on a separately managed `UPSTREAM_ENCRYPTION_KEY`; loss of that key prevents recovery. An operator must configure trusted proxy headers and HTTPS for admin writes. There is no live gateway, health probe or production deployment validation in this increment.
+
+The simulated gateway now requires `GATEWAY_ADAPTER=demo` and a non-production `NODE_ENV`. When absent, simulated ensure/revoke and demo subscription delivery fail closed; no real adapter exists yet. Existing queued demo jobs must not be reused as real paid orders. Production deployment remains blocked on an implemented and tested real gateway and payment provider.
+
+Official Platega callback documentation describes `X-MerchantId` and `X-Secret`, not a body signature: https://docs.platega.io/callback-%D0%BE%D0%B1-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B8-%D1%81%D1%82%D0%B0%D1%82%D1%83%D1%81%D0%B0-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%B8-29209725e0 . A signed-webhook requirement is therefore not satisfied by that documented mechanism. No production payment integration is provided.
