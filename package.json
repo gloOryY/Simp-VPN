@@ -5,8 +5,11 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "bot": "tsx scripts/bot.ts",
+    "worker": "tsx scripts/worker.ts",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/domain.test.ts tests/telegram.test.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.4",

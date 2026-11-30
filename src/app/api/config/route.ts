@@ -1,6 +1,7 @@
 import { isDemoAuthEnabled } from "@/lib/demo-auth";
 import { demoGateway } from "@/lib/gateway";
 import { noStoreHeaders } from "@/lib/http";
+import { getBotToken, miniAppUrl } from "@/lib/telegram";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +13,8 @@ export async function GET() {
       environment: "demo",
       demoAuthEnabled: isDemoAuthEnabled(),
       demoPaymentsEnabled: isDemoAuthEnabled(),
+      telegramAuthEnabled: Boolean(getBotToken()),
+      miniAppUrl: getBotToken() ? miniAppUrl() : null,
       liveConnectivity: false,
       health,
     },

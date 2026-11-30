@@ -8,6 +8,7 @@ import {
   encryptSubscriptionToken,
   hashSubscriptionToken,
 } from "@/lib/subscription-tokens";
+import { notifyProvisioningOutcome } from "@/lib/telegram-notify";
 
 const LEASE_MS = 2 * 60 * 1000;
 const MAX_AUTOMATIC_ATTEMPTS = 5;
@@ -54,8 +55,7 @@ async function claimJob(jobId?: string) {
 async function markJobFailed(job: typeof outboxJobs.$inferSelect, simulated: boolean) {
   const now = new Date();
   const permanent = simulated || job.attempts >= MAX_AUTOMATIC_ATTEMPTS;
-  const nextStatus = permanent ? "failed" : "retry";
-  const retryDelay = Math.min(15 * 60_000, 30_000 * 2 ** Math.max(0, job.attempts - 1));
+  const nextStatus = permanent ? "failed" : "retry";  const retryDelay = Math.min(15 * 60_000, 30_000 * 2 ** Math.max(0, job.attempts - 1));
 
   await db.transaction(async (tx) => {
     await tx
@@ -102,6 +102,7 @@ async function markJobFailed(job: typeof outboxJobs.$inferSelect, simulated: boo
       details: { failureClass: simulated ? "demo_simulation" : "adapter_error", retryScheduled: !permanent },
     });
   });
+  return permanent;
 }
 
 async function completeEnsure(job: typeof outboxJobs.$inferSelect) {
@@ -318,10 +319,15 @@ export async function processOutboxJob(jobId: string): Promise<boolean> {
   try {
     if (job.type === "ensure_client") await completeEnsure(job);
     else await completeRevoke(job);
+    if (job.type === "ensure_client") await notifyProvisioningOutcome(job.userId, "succeeded");
     return true;
   } catch (error) {
     const simulated = error instanceof Error && error.name === "NightLinkDemoProvisioningFailure";
-    await markJobFailed(job, simulated);
+    const permanent = await markJobFailed(job, simulated);
+    // Only permanent failures notify the user; transient retries stay silent.
+    if (job.type === "ensure_client" && permanent) {
+      await notifyProvisioningOutcome(job.userId, "failed");
+    }
     return false;
   }
 }

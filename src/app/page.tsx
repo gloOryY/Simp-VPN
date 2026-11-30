@@ -1,7 +1,13 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  getServerTelegramEnv,
+  getTelegramWebApp,
+  readTelegramEnv,
+  subscribeTelegramEnv,
+} from "@/lib/telegram-webapp";
 
 type Plan = { id: string; code: string; title: string; durationDays: number; priceStars: number };
 type HealthItem = { state: string; note: string };
@@ -36,6 +42,8 @@ type AppConfig = {
   environment: string;
   demoAuthEnabled: boolean;
   demoPaymentsEnabled: boolean;
+  telegramAuthEnabled: boolean;
+  miniAppUrl: string | null;
   liveConnectivity: boolean;
   health: { ingress: HealthItem; upstream: HealthItem };
 };
@@ -139,6 +147,19 @@ export default function HomePage() {
   const [completedOrder, setCompletedOrder] = useState<Order | null>(null);
   const [toast, setToast] = useState("");
   const [copying, setCopying] = useState(false);
+  const tgEnv = useSyncExternalStore(subscribeTelegramEnv, readTelegramEnv, getServerTelegramEnv);
+  const inTelegram = tgEnv.ready && tgEnv.initData.length > 0;
+
+  useEffect(() => {
+    const webApp = getTelegramWebApp();
+    if (!webApp) return;
+    try {
+      webApp.ready();
+      webApp.expand();
+    } catch {
+      // The SDK may be older than the methods above; the app still works.
+    }
+  }, []);
 
   const configQuery = useQuery({
     queryKey: ["app-config"],
@@ -149,9 +170,23 @@ export default function HomePage() {
     queryFn: () => api<{ currency: string; plans: Plan[] }>("/api/plans"),
   });
   const sessionQuery = useQuery({
-    queryKey: ["demo-session"],
-    queryFn: () => api<{ user: { displayName: string }; demo: boolean }>("/api/demo/session", { method: "POST", body: "{}" }),
-    enabled: configQuery.data?.demoAuthEnabled === true,
+    queryKey: ["session", inTelegram ? "telegram" : "demo"],
+    queryFn: () =>
+      inTelegram
+        ? api<{ user: { displayName: string }; demo: boolean }>("/api/auth/telegram", {
+            method: "POST",
+            body: JSON.stringify({ initData: tgEnv.initData }),
+          })
+        : api<{ user: { displayName: string }; demo: boolean }>("/api/demo/session", {
+            method: "POST",
+            body: "{}",
+          }),
+    enabled:
+      tgEnv.ready &&
+      configQuery.data !== undefined &&
+      (inTelegram ? configQuery.data.telegramAuthEnabled === true : configQuery.data.demoAuthEnabled === true),
+    retry: inTelegram ? 0 : 1,
+    staleTime: 10 * 60_000,
   });
   const meQuery = useQuery({
     queryKey: ["me"],
@@ -218,7 +253,7 @@ export default function HomePage() {
   const subscription = meQuery.data?.subscription;
   const currentStatus = subscription?.status ?? "none";
   const latestOrder = completedOrder ?? null;
-  const canUseDemo = configQuery.data?.demoAuthEnabled === true && sessionQuery.isSuccess;
+  const canUseDemo = sessionQuery.isSuccess;
   const selectedScenarioLabel = useMemo(() => ({
     success: "Оплата прошла",
     cancelled: "Оплата отменена",
@@ -273,7 +308,7 @@ export default function HomePage() {
             <span className="brand-mark"><Icon name="moon" size={23} /></span>
             <span className="brand-name">NightLink</span>
           </div>
-          <span className="environment-chip"><span className="environment-dot" />ДЕМО-СРЕДА</span>
+          <span className="environment-chip"><span className="environment-dot" />{inTelegram ? "TELEGRAM MINI APP" : "ДЕМО-СРЕДА"}</span>
         </header>
 
         {view === "tab" && activeTab === "home" && (
@@ -309,13 +344,16 @@ export default function HomePage() {
             <button className="button button-primary button-large" onClick={() => setView("plans")} disabled={!canUseDemo}>
               <span>{startButtonLabel}</span><Icon name="arrow" size={19} />
             </button>
-            {!canUseDemo && configQuery.data?.demoAuthEnabled === false && (
-              <div className="inline-notice" role="status">Демо-вход выключен в production. Запустите локально с <code>DEMO_AUTH_ENABLED=true</code>, чтобы проверить покупку.</div>
+            {!canUseDemo && inTelegram && configQuery.data?.telegramAuthEnabled === false && (
+              <div className="inline-notice" role="status">Telegram-вход не настроен: укажите <code>TELEGRAM_BOT_TOKEN</code> на сервере приложения.</div>
+            )}
+            {!canUseDemo && !inTelegram && configQuery.data?.demoAuthEnabled === false && (
+              <div className="inline-notice" role="status">Откройте мини-апп через Telegram-бота или запустите локально с <code>DEMO_AUTH_ENABLED=true</code>.</div>
             )}
             {configQuery.isLoading && <div className="loading-line"><span className="spinner" />Подключаем приложение…</div>}
             {configQuery.isError && <div className="inline-error">Не удалось загрузить настройки приложения. <button className="text-action" onClick={() => configQuery.refetch()}>Повторить</button></div>}
-            {sessionQuery.isError && configQuery.data?.demoAuthEnabled && (
-              <div className="inline-error">Не удалось открыть демо-сессию. <button className="text-action" onClick={() => sessionQuery.refetch()}>Повторить</button></div>
+            {sessionQuery.isError && (inTelegram ? configQuery.data?.telegramAuthEnabled : configQuery.data?.demoAuthEnabled) && (
+              <div className="inline-error">{inTelegram ? "Не удалось войти через Telegram." : "Не удалось открыть демо-сессию."} <button className="text-action" onClick={() => sessionQuery.refetch()}>Повторить</button></div>
             )}
 
             <section className="how-card">

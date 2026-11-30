@@ -3,7 +3,7 @@ import { db } from "@/db";
 import { orders, outboxJobs } from "@/db/schema";
 import { jsonError, noStoreHeaders } from "@/lib/http";
 import { retryOutboxJob } from "@/lib/subscriptions";
-import { requireDemoUser } from "@/lib/route-auth";
+import { requireUser } from "@/lib/route-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +11,7 @@ export async function POST(
   _request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = await requireDemoUser();
+  const auth = await requireUser();
   if (!auth.user) return auth.response;
   const { id } = await context.params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) return jsonError(404, "order_not_found", "Заказ не найден.");

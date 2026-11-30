@@ -57,5 +57,24 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  # Telegram bot (long polling). Exits cleanly when TELEGRAM_BOT_TOKEN is empty.
+  bot:
+    build: .
+    command: ["npm", "exec", "--", "tsx", "scripts/bot.ts"]
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://nightlink:nightlink@db:5432/nightlink
+      DEMO_AUTH_ENABLED: "true"
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      NIGHTLINK_PUBLIC_URL: ${NIGHTLINK_PUBLIC_URL:-}
+      TELEGRAM_WEBAPP_URL: ${TELEGRAM_WEBAPP_URL:-}
+      NEXT_TELEMETRY_DISABLED: "1"
+    volumes:
+      - .:/app
+      - /app/node_modules
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
 volumes:
   nightlink-postgres:

@@ -1,13 +1,22 @@
 import { jsonError } from "@/lib/http";
-import { getDemoUser, isDemoAuthEnabled } from "@/lib/demo-auth";
+import { isDemoAuthEnabled } from "@/lib/demo-auth";
+import { getSessionUser } from "@/lib/session";
 
-export async function requireDemoUser() {
+/**
+ * Unified session auth: the same HttpOnly cookie is issued for a verified
+ * Telegram Mini App login and for the local demo login.
+ */
+export async function requireUser() {
+  const user = await getSessionUser();
+  if (user) return { user, response: null };
   if (!isDemoAuthEnabled()) {
-    return { user: null, response: jsonError(404, "demo_auth_disabled", "Демо-вход отключён") };
+    return {
+      user: null,
+      response: jsonError(401, "authentication_required", "Откройте приложение через Telegram-бота."),
+    };
   }
-  const user = await getDemoUser();
-  if (!user) {
-    return { user: null, response: jsonError(401, "authentication_required", "Сначала откройте демо-сессию") };
-  }
-  return { user, response: null };
+  return {
+    user: null,
+    response: jsonError(401, "authentication_required", "Сначала откройте демо-сессию"),
+  };
 }

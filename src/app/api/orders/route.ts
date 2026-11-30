@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { orders, plans } from "@/db/schema";
 import { jsonError, noStoreHeaders, readJsonObject } from "@/lib/http";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { requireDemoUser } from "@/lib/route-auth";
+import { requireUser } from "@/lib/route-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +15,7 @@ function createOrderReference() {
 }
 
 export async function POST(request: Request) {
-  const auth = await requireDemoUser();
+  const auth = await requireUser();
   if (!auth.user) return auth.response;
 
   const limit = checkRateLimit(request, `orders:${auth.user.id}`, 8, 60_000);

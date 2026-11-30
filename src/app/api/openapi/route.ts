@@ -12,7 +12,7 @@ const apiDocument = {
   info: {
     title: "NightLink demo API",
     version: "0.1.0",
-    description: "Increment-1 contract. Demo auth and payment simulation only; no live VPN, Telegram auth, or Stars billing.",
+    description: "Contract with Telegram Mini App initData login and demo payment simulation; no live VPN or Stars billing.",
   },
   servers: [{ url: "/", description: "Current NightLink origin" }],
   paths: {
@@ -34,6 +34,28 @@ const apiDocument = {
         },
       },
     },
+    "/api/auth/telegram": {
+      post: {
+        summary: "Exchange verified Telegram Mini App initData for the session cookie",
+        description:
+          "Server verifies the initData HMAC with TELEGRAM_BOT_TOKEN, checks auth_date freshness, then issues the shared HttpOnly session cookie.",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: { type: "object", required: ["initData"], properties: { initData: { type: "string", maxLength: 8192 } } },
+            },
+          },
+        },
+        responses: {
+          "200": { description: "Session created; HttpOnly cookie is set" },
+          "400": errorResponse,
+          "401": errorResponse,
+          "404": errorResponse,
+          "429": errorResponse,
+        },
+      },
+    },
     "/api/demo/session": {
       post: {
         summary: "Create or resume a local-only demo session",
@@ -47,7 +69,7 @@ const apiDocument = {
     "/api/me": {
       get: {
         summary: "Read the current owner's profile and subscription",
-        security: [{ DemoSessionCookie: [] }],
+        security: [{ SessionCookie: [] }],
         responses: {
           "200": { description: "Own account summary", content: { "application/json": { schema: { $ref: "#/components/schemas/MeResponse" } } } },
           "401": errorResponse,
@@ -58,7 +80,7 @@ const apiDocument = {
     "/api/orders": {
       post: {
         summary: "Create an owned order from a server catalog plan",
-        security: [{ DemoSessionCookie: [] }],
+        security: [{ SessionCookie: [] }],
         parameters: [{ in: "header", name: "Idempotency-Key", required: false, schema: { type: "string", minLength: 16, maxLength: 80 } }],
         requestBody: {
           required: true,
@@ -77,7 +99,7 @@ const apiDocument = {
       parameters: [{ in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } }],
       get: {
         summary: "Read an order owned by the current session",
-        security: [{ DemoSessionCookie: [] }],
+        security: [{ SessionCookie: [] }],
         responses: {
           "200": { description: "Owned order", content: { "application/json": { schema: { $ref: "#/components/schemas/OrderEnvelope" } } } },
           "401": errorResponse,
@@ -89,7 +111,7 @@ const apiDocument = {
       parameters: [{ in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } }],
       post: {
         summary: "Run one explicitly labeled payment/provisioning scenario",
-        security: [{ DemoSessionCookie: [] }],
+        security: [{ SessionCookie: [] }],
         requestBody: {
           required: true,
           content: { "application/json": { schema: { $ref: "#/components/schemas/DemoPaymentRequest" } } },
@@ -107,14 +129,14 @@ const apiDocument = {
       parameters: [{ in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } }],
       post: {
         summary: "Retry the owner's failed provisioning job without a second grant",
-        security: [{ DemoSessionCookie: [] }],
+        security: [{ SessionCookie: [] }],
         responses: { "200": { description: "Retry state" }, "401": errorResponse, "404": errorResponse, "409": errorResponse },
       },
     },
     "/api/me/subscription": {
       get: {
         summary: "Read the owner's subscription and stable URL",
-        security: [{ DemoSessionCookie: [] }],
+        security: [{ SessionCookie: [] }],
         responses: {
           "200": { description: "Subscription state", content: { "application/json": { schema: { $ref: "#/components/schemas/Subscription" } } } },
           "401": errorResponse,
@@ -124,14 +146,14 @@ const apiDocument = {
     "/api/me/subscription/rotate-url": {
       post: {
         summary: "Explicitly rotate the owner's personal URL",
-        security: [{ DemoSessionCookie: [] }],
+        security: [{ SessionCookie: [] }],
         responses: { "200": { description: "New URL" }, "401": errorResponse, "409": errorResponse, "429": errorResponse },
       },
     },
     "/api/demo/expire": {
       post: {
         summary: "Local-only expiry and revocation simulator",
-        security: [{ DemoSessionCookie: [] }],
+        security: [{ SessionCookie: [] }],
         responses: { "200": { description: "Expired demo subscription" }, "401": errorResponse, "429": errorResponse },
       },
     },
@@ -153,7 +175,12 @@ const apiDocument = {
   },
   components: {
     securitySchemes: {
-      DemoSessionCookie: { type: "apiKey", in: "cookie", name: "nightlink_demo_session", description: "Development-only server-issued HttpOnly cookie; disabled in production." },
+      SessionCookie: {
+        type: "apiKey",
+        in: "cookie",
+        name: "nightlink_session",
+        description: "Server-issued HttpOnly cookie for a verified Telegram initData login or the local demo login.",
+      },
     },
     schemas: {
       ErrorResponse: {
@@ -256,6 +283,8 @@ const apiDocument = {
           environment: { const: "demo" },
           demoAuthEnabled: { type: "boolean" },
           demoPaymentsEnabled: { type: "boolean" },
+          telegramAuthEnabled: { type: "boolean" },
+          miniAppUrl: { type: ["string", "null"] },
           liveConnectivity: { const: false },
           health: { type: "object", properties: { ingress: { $ref: "#/components/schemas/HealthCheck" }, upstream: { $ref: "#/components/schemas/HealthCheck" } } },
         },
