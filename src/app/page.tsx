@@ -3,11 +3,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BalanceTab, ReferralsTab, ProfileTab, InfoTab } from "@/components/account-tabs";
 import { formatKopecks } from "@/lib/money";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import {
   getServerTelegramEnv,
-  getTelegramWebApp,
   readTelegramEnv,
+  setTelegramSdkStatus,
   subscribeTelegramEnv,
 } from "@/lib/telegram-webapp";
 
@@ -112,7 +112,7 @@ function orderStateLabel(state?: string) {
   return "Нет заказа";
 }
 
-function Icon({ name, size = 20 }: { name: "moon" | "home" | "link" | "help" | "arrow" | "shield" | "copy" | "check" | "spark" | "refresh"; size?: number }) {
+function Icon({ name, size = 20 }: { name: "moon" | "home" | "link" | "help" | "arrow" | "shield" | "copy" | "check" | "spark" | "refresh" | "wallet" | "users" | "chat" | "user"; size?: number }) {
   const common = { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true as const };
   switch (name) {
     case "moon": return <svg {...common}><path d="M20.4 15.4A8.8 8.8 0 0 1 8.6 3.6 8.9 8.9 0 1 0 20.4 15.4Z" /><path d="m16.8 4.2.5 1.5 1.5.5-1.5.5-.5 1.5-.5-1.5-1.5-.5 1.5-.5.5-1.5Z" /></svg>;
@@ -124,6 +124,10 @@ function Icon({ name, size = 20 }: { name: "moon" | "home" | "link" | "help" | "
     case "copy": return <svg {...common}><rect x="8" y="8" width="12" height="13" rx="2" /><path d="M16 8V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h2" /></svg>;
     case "check": return <svg {...common}><path d="m5 12 4 4L19 6" /></svg>;
     case "spark": return <svg {...common}><path d="m12 3 1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3Z" /><path d="m19 15 .8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z" /></svg>;
+    case "wallet": return <svg {...common}><rect x="3" y="6" width="18" height="14" rx="2" /><path d="M3 9h18M6 3h12" /></svg>;
+    case "users": return <svg {...common}><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20v-1a6.5 6.5 0 0 1 13 0v1M16 5a3.5 3.5 0 0 1 0 7M17 14a6 6 0 0 1 4.5 5.8" /></svg>;
+    case "chat": return <svg {...common}><path d="M20.5 11.5a8.5 8.5 0 0 1-12.6 7.4L3.5 20l1.1-4.3a8.5 8.5 0 1 1 15.9-4.2Z" /></svg>;
+    case "user": return <svg {...common}><circle cx="12" cy="8" r="3.5" /><path d="M5 20v-1a7 7 0 0 1 14 0v1" /></svg>;
     case "refresh": return <svg {...common}><path d="M20 7v5h-5" /><path d="M4.6 9A8 8 0 0 1 18.2 6L20 8M4 17v-5h5" /><path d="M19.4 15A8 8 0 0 1 5.8 18L4 16" /></svg>;
   }
 }
@@ -150,16 +154,6 @@ export default function HomePage() {
   const tgEnv = useSyncExternalStore(subscribeTelegramEnv, readTelegramEnv, getServerTelegramEnv);
   const inTelegram = tgEnv.ready && tgEnv.initData.length > 0;
 
-  useEffect(() => {
-    const webApp = getTelegramWebApp();
-    if (!webApp) return;
-    try {
-      webApp.ready();
-      webApp.expand();
-    } catch {
-      // The SDK may be older than the methods above; the app still works.
-    }
-  }, []);
 
   const configQuery = useQuery({
     queryKey: ["app-config"],
@@ -297,6 +291,7 @@ export default function HomePage() {
   function goTab(tab: Tab) {
     setActiveTab(tab);
     setView("tab");
+    window.scrollTo({ top: 0, behavior: "instant" });
   }
 
   const startButtonLabel = currentStatus === "active" ? "Продлить доступ" : "Выбрать тариф";
@@ -312,7 +307,7 @@ export default function HomePage() {
             <span className="brand-mark"><Icon name="moon" size={23} /></span>
             <span className="brand-name">NightLink</span>
           </div>
-          <span className="environment-chip"><span className="environment-dot" />{inTelegram ? "TELEGRAM MINI APP" : "ДЕМО-СРЕДА"}</span>
+          <div className="topbar-actions"><span className="environment-chip"><span className="environment-dot" />{tgEnv.failed ? "ОШИБКА SDK" : !tgEnv.ready ? "ПОДКЛЮЧЕНИЕ" : inTelegram ? "TELEGRAM MINI APP" : "ДЕМО-СРЕДА"}</span><button type="button" className="topbar-profile" onClick={() => goTab("profile")} aria-label="Профиль" title="Профиль"><Icon name="user" size={19} /></button></div>
         </header>
 
         {view === "tab" && activeTab === "home" && (
@@ -351,9 +346,10 @@ export default function HomePage() {
             {!canUseDemo && inTelegram && configQuery.data?.telegramAuthEnabled === false && (
               <div className="inline-notice" role="status">Telegram-вход не настроен: укажите <code>TELEGRAM_BOT_TOKEN</code> на сервере приложения.</div>
             )}
-            {!canUseDemo && !inTelegram && configQuery.data?.demoAuthEnabled === false && (
+            {!canUseDemo && tgEnv.ready && !inTelegram && configQuery.data?.demoAuthEnabled === false && (
               <div className="inline-notice" role="status">Откройте мини-апп через Telegram-бота или запустите локально с <code>DEMO_AUTH_ENABLED=true</code>.</div>
             )}
+            {tgEnv.failed && <div className="inline-error" role="alert">Не удалось загрузить Telegram SDK. Проверьте соединение и <button className="text-action" onClick={() => window.location.reload()}>обновите страницу</button>. {configQuery.data?.demoAuthEnabled && <button className="text-action" onClick={() => setTelegramSdkStatus("demo")}>Открыть отдельную демо-сессию</button>}</div>}
             {configQuery.isLoading && <div className="loading-line"><span className="spinner" />Подключаем приложение…</div>}
             {configQuery.isError && <div className="inline-error">Не удалось загрузить настройки приложения. <button className="text-action" onClick={() => configQuery.refetch()}>Повторить</button></div>}
             {sessionQuery.isError && (inTelegram ? configQuery.data?.telegramAuthEnabled : configQuery.data?.demoAuthEnabled) && (
@@ -514,15 +510,13 @@ export default function HomePage() {
         )}
       </main>
 
-      {view === "tab" && (
-        <nav className="bottom-nav" aria-label="Основная навигация">
-          <button className={activeTab === "home" ? "nav-item nav-active" : "nav-item"} onClick={() => goTab("home")} aria-current={activeTab === "home" ? "page" : undefined}><Icon name="home" size={20} /><span>Главная</span></button>
-          <button className={activeTab === "subscription" ? "nav-item nav-active" : "nav-item"} onClick={() => goTab("subscription")} aria-current={activeTab === "subscription" ? "page" : undefined}><Icon name="link" size={20} /><span>Подписка</span></button>
-          <button className={activeTab === "balance" ? "nav-item nav-active" : "nav-item"} onClick={() => goTab("balance")} aria-current={activeTab === "balance" ? "page" : undefined}><span aria-hidden="true">◈</span><span>Баланс</span></button>
-          <button className={activeTab === "referrals" ? "nav-item nav-active" : "nav-item"} onClick={() => goTab("referrals")} aria-current={activeTab === "referrals" ? "page" : undefined}><span aria-hidden="true">♧</span><span>Рефералы</span></button>
-          <button className={["profile","support","info"].includes(activeTab) ? "nav-item nav-active" : "nav-item"} onClick={() => goTab("profile")} aria-current={activeTab === "profile" ? "page" : undefined}><Icon name="help" size={20} /><span>Профиль</span></button>
-        </nav>
-      )}
+      <nav className="bottom-nav" aria-label="Основная навигация">
+        <button type="button" className={view === "tab" && activeTab === "home" ? "nav-item nav-active" : "nav-item"} onClick={() => goTab("home")} aria-current={view === "tab" && activeTab === "home" ? "page" : undefined}><Icon name="home" size={20} /><span>Главная</span></button>
+        <button type="button" className={(view !== "tab" || activeTab === "subscription") ? "nav-item nav-active" : "nav-item"} onClick={() => goTab("subscription")} aria-current={view === "tab" && activeTab === "subscription" ? "page" : undefined}><Icon name="spark" size={20} /><span>Подписка</span></button>
+        <button type="button" className={view === "tab" && activeTab === "balance" ? "nav-item nav-active" : "nav-item"} onClick={() => goTab("balance")} aria-current={view === "tab" && activeTab === "balance" ? "page" : undefined}><Icon name="wallet" size={20} /><span>Баланс</span></button>
+        <button type="button" className={view === "tab" && activeTab === "referrals" ? "nav-item nav-active" : "nav-item"} onClick={() => goTab("referrals")} aria-current={view === "tab" && activeTab === "referrals" ? "page" : undefined}><Icon name="users" size={20} /><span>Рефералы</span></button>
+        <button type="button" className={view === "tab" && activeTab === "support" ? "nav-item nav-active" : "nav-item"} onClick={() => goTab("support")} aria-current={view === "tab" && activeTab === "support" ? "page" : undefined}><Icon name="chat" size={20} /><span>Поддержка</span></button>
+      </nav>
       {toast && <div className="toast-message" role="status" aria-live="polite"><span className="toast-check"><Icon name="check" size={15} /></span>{toast}</div>}
     </div>
   );

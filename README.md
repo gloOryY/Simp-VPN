@@ -55,6 +55,12 @@ npm exec -- tsx scripts/worker.ts
 When no `SUBSCRIPTION_TOKEN_ENCRYPTION_KEY` is configured, a local-development-only key is derived from `DATABASE_URL`. Production requires a separately managed 32-byte key; never reuse the local derivation.
 
 
+### Hydration and the Telegram SDK
+
+The Telegram SDK loads after hydration; session initialization waits for the SDK so that a slow load cannot accidentally create a demo session instead of a Telegram session. If loading fails, reload the page or explicitly open a separate local demo session outside production.
+
+Browser extensions can mutate the DOM before React loads. For example, `data-cursorland` and `cursor-hover` are inserted by the Cursorland extension, not NightLink. If hydration errors persist, disable that extension for the site or use a clean browser profile / private window without extensions.
+
 ### Updating a database created with the older `drizzle-kit push`
 
 Back up the database first. Older Compose versions used `push` and have no migration journal, so **do not run `migrate` directly** against them. Stop the old web/worker/bot, set `DATABASE_URL` to that database, then run:

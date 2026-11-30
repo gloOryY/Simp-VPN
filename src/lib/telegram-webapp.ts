@@ -1,7 +1,7 @@
 /**
  * Browser-side helpers for the Telegram Mini App environment.
  * The Telegram WebApp SDK is loaded from https://telegram.org/js/telegram-web-app.js
- * in the root layout; outside Telegram every helper degrades to null/empty.
+ * after hydration; outside Telegram every helper degrades to null/empty.
  */
 
 export type TelegramWebApp = {
@@ -39,22 +39,36 @@ export function isTelegramMiniApp(): boolean {
 }
 
 /**
- * Snapshot of the Telegram environment for useSyncExternalStore.
- * `ready` is false only while the document is still parsing and the SDK has
- * not appeared yet — queries must wait for the real answer instead of racing.
+ * Authentication must wait for the asynchronously loaded SDK. In particular,
+ * a slow Telegram script must never start an unrelated local demo session.
  */
-export type TelegramEnv = { ready: boolean; initData: string };
+export type TelegramEnv = { ready: boolean; failed: boolean; initData: string };
+type SdkStatus = "loading" | "ready" | "failed" | "demo";
 
-const SERVER_ENV: TelegramEnv = { ready: false, initData: "" };
+const SERVER_ENV: TelegramEnv = { ready: false, failed: false, initData: "" };
 let cachedEnv: TelegramEnv = SERVER_ENV;
+let sdkStatus: SdkStatus = "loading";
+const listeners = new Set<() => void>();
+
+export function setTelegramSdkStatus(status: Exclude<SdkStatus, "loading">): void {
+  // A user who explicitly chose a separate demo session must not be silently
+  // switched to Telegram if a previously timed-out script finishes late.
+  if (sdkStatus === "demo" || sdkStatus === status) return;
+  sdkStatus = status;
+  for (const listener of listeners) listener();
+}
+
+export function failTelegramSdkIfLoading(): void {
+  if (sdkStatus === "loading") setTelegramSdkStatus("failed");
+}
 
 export function readTelegramEnv(): TelegramEnv {
   if (typeof window === "undefined") return SERVER_ENV;
-  const app = getTelegramWebApp();
-  const ready = app !== null || document.readyState !== "loading";
-  const initData = app?.initData ?? "";
-  if (cachedEnv.ready === ready && cachedEnv.initData === initData) return cachedEnv;
-  cachedEnv = { ready, initData };
+  const ready = sdkStatus === "ready" || sdkStatus === "demo";
+  const failed = sdkStatus === "failed";
+  const initData = sdkStatus === "ready" ? getTelegramWebApp()?.initData ?? "" : "";
+  if (cachedEnv.ready === ready && cachedEnv.failed === failed && cachedEnv.initData === initData) return cachedEnv;
+  cachedEnv = { ready, failed, initData };
   return cachedEnv;
 }
 
@@ -63,10 +77,6 @@ export function getServerTelegramEnv(): TelegramEnv {
 }
 
 export function subscribeTelegramEnv(onChange: () => void): () => void {
-  window.addEventListener("load", onChange);
-  window.addEventListener("DOMContentLoaded", onChange);
-  return () => {
-    window.removeEventListener("load", onChange);
-    window.removeEventListener("DOMContentLoaded", onChange);
-  };
+  listeners.add(onChange);
+  return () => { listeners.delete(onChange); };
 }
