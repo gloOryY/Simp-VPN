@@ -488,3 +488,22 @@ export const botDeliveries = pgTable("bot_deliveries", {
   createdAt: timestamp("created_at",{withTimezone:true}).notNull().defaultNow(),
   finishedAt: timestamp("finished_at",{withTimezone:true}),
 }, table => [index("bot_deliveries_due_idx").on(table.status,table.availableAt),check("bot_delivery_kind_valid",sql`(${table.kind} = 'roulette' and ${table.spinId} is not null and ${table.broadcastId} is null) or (${table.kind} = 'broadcast' and ${table.spinId} is null and ${table.broadcastId} is not null)`),check("bot_delivery_status_valid",sql`${table.status} in ('pending','sending','sent','failed','skipped')`)]);
+
+/** Downloaded provider subscriptions. URLs and all raw configs are encrypted at rest. */
+export const providerSubscriptions = pgTable("provider_subscriptions", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  label: text("label").notNull(),
+  encryptedUrl: text("encrypted_url").notNull(),
+  encryptedConfigs: text("encrypted_configs"),
+  fingerprint: text("fingerprint").notNull().unique(),
+  createdBy: uuid("created_by").notNull().references(() => users.id, { onDelete: "restrict" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
+  lastSuccessAt: timestamp("last_success_at", { withTimezone: true }),
+  lastError: text("last_error"),
+  configCount: integer("config_count").notNull().default(0),
+  metadata: jsonb("metadata").$type<{upload?: string; download?: string; total?: string; expire?: string; updateHours?: number; types?: string[]}>(),
+  nextRefreshAt: timestamp("next_refresh_at", { withTimezone: true }).notNull().defaultNow(),
+  leaseUntil: timestamp("lease_until", { withTimezone: true }),
+  leaseToken: uuid("lease_token"),
+});

@@ -1,3 +1,4 @@
+import { getAdminTestProfile } from "@/lib/provider-passthrough";
 import { isDemoGatewayEnabled } from "@/lib/gateway";
 import { hashSubscriptionToken } from "@/lib/subscription-tokens";
 import { noStoreHeaders } from "@/lib/http";
@@ -41,6 +42,8 @@ export async function GET(
         410,
       );
     }
+    const testProfile = await getAdminTestProfile(hashSubscriptionToken(token));
+    if (testProfile) return textResponse(testProfile, 200);
     return textResponse(
       "# Simpsons VPN — демо-профиль\n# Реальный VPN-шлюз не подключён.\n# Это проверочная ссылка; в ней нет подключаемого узла или upstream-данных.\n",
       200,
