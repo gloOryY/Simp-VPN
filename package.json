@@ -9,7 +9,8 @@
     "worker": "tsx scripts/worker.ts",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts"
+    "test": "tsx --test tests/*.test.ts",
+    "build:h1-static": "node scripts/build-h1-static.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.4",

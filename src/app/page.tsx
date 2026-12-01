@@ -7,7 +7,7 @@ import { LoadingScreen } from "@/components/loading-video";
 import { AdminPanel } from "@/components/admin-panel";
 import { BalanceTab, ReferralsTab, ProfileTab, InfoTab } from "@/components/account-tabs";
 import { formatKopecks } from "@/lib/money";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   getServerTelegramEnv,
   readTelegramEnv,
@@ -194,6 +194,11 @@ export default function HomePage() {
     retry: 0,
     staleTime: 10 * 60_000,
   });
+  // The Python test server grants remote demo controls only after Telegram
+  // authentication confirms the owner. Refresh config when the session arrives.
+  useEffect(() => {
+    if (sessionQuery.isSuccess) void queryClient.invalidateQueries({ queryKey: ["app-config"] });
+  }, [sessionQuery.isSuccess, queryClient]);
   const plansQuery = useQuery({
     queryKey: ["plans"],
     queryFn: () => api<{ currency: string; plans: Plan[]; discount: {percent:number;expiresAt:string}|null }>("/api/plans"),
