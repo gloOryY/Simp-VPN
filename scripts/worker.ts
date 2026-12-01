@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { pool } from "@/db";
+import { processNextBotDelivery } from "@/lib/bot-delivery";
 import { processNextOutboxJob } from "@/lib/provisioning";
 import { reconcileDueEntitlements } from "@/lib/subscriptions";
 
@@ -20,6 +21,7 @@ async function main() {
       try {
         await reconcileDueEntitlements();
         didWork = await processNextOutboxJob();
+        didWork = await processNextBotDelivery() || didWork;
       } catch {
         process.stderr.write("NightLink worker iteration failed; retrying without logging job payloads.\n");
         await wait(2_000);

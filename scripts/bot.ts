@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { getBotToken, miniAppUrl, telegramApi } from "@/lib/telegram";
+import { isAdminTelegramId } from "@/lib/admin-identity";
 
 /**
  * Simpsons VPN Telegram bot (long polling).
@@ -21,6 +22,10 @@ type TelegramMessage = {
   chat: { id: number; type: string };
   from?: TelegramUser;
   text?: string;
+  photo?: unknown;
+  video?: unknown;
+  document?: unknown;
+  media_group_id?: string;
 };
 type TelegramUpdate = { update_id: number; message?: TelegramMessage };
 
@@ -69,6 +74,8 @@ const HELP_TEXT = [
   "/app — открыть мини-апп",
   "/status — состояние вашей подписки",
   "/help — эта справка",
+  "/stopads и /ads — выключить или включить рекламные сообщения",
+  "/reminders_off и /reminders_on — уведомления о рулетке",
   "",
   webAppUrl
     ? "Мини-апп открывается кнопкой ниже или через кнопку меню в чате."
@@ -148,7 +155,48 @@ async function handle(message: TelegramMessage) {
   const text = (message.text ?? "").trim();
   const command = text.split(/\s+/)[0]?.split("@")[0]?.toLowerCase() ?? "";
 
+  // Only a private chat initiated by the user is eligible for outbound messages.
+  const privateChat = message.chat.type === "private" && Boolean(message.from) && chatId === fromId;
+  const audience = privateChat ? await import("@/lib/bot-audience") : null;
+  if (audience) await audience.registerPrivateChat(String(fromId));
+  const admin = privateChat && isAdminTelegramId(String(fromId));
+  if (["/broadcast", "/broadcast_confirm", "/broadcast_cancel", "/broadcast_status"].includes(command)) {
+    if (!admin || !audience) { await send(chatId, "Команда недоступна."); return; }
+    const adminId=String(fromId);
+    if(command === "/broadcast") {
+      await audience.beginBroadcast(adminId);
+      await send(chatId,"Отправьте следующим сообщением текст, фото, видео или документ для рассылки. Альбомы не поддерживаются. Публикация начнётся только после /broadcast_confirm. Отмена: /broadcast_cancel.");
+    } else if(command === "/broadcast_cancel") {
+      await audience.cancelBroadcast(adminId);await send(chatId,"Черновик удалён. Уже запущенные рассылки не отменены.");
+    } else if(command === "/broadcast_confirm") {
+      const result=await audience.confirmBroadcast(adminId);
+      await send(chatId,result ? `Рассылка поставлена в очередь: ${result.queued} чатов. Результаты: /broadcast_status.` : "Нет подготовленного сообщения для рассылки. Используйте /broadcast.");
+    } else {
+      const counts=await audience.latestBroadcastStatus(adminId);
+      await send(chatId,counts ? `Последняя рассылка: в очереди ${counts.pending??0}, отправлено ${counts.sent??0}, пропущено ${counts.skipped??0}, ошибок ${counts.failed??0}, результат не определён ${counts.sending??0}.` : "Рассылок пока нет.");
+    }
+    return;
+  }
+  if(admin && audience) {
+    const draft=await audience.getBroadcastDraft(String(fromId));
+    if(draft && !command.startsWith("/")) {
+      if(message.media_group_id) {await send(chatId,"Альбомы пока не поддерживаются. Отправьте одно сообщение или /broadcast_cancel.");return;}
+      if(!message.text && !message.photo && !message.video && !message.document) {await send(chatId,"Поддерживаются текст, фото, видео и документы. Отмена: /broadcast_cancel.");return;}
+      await audience.saveBroadcastMessage(String(fromId),message.message_id);
+      await send(chatId,"Сообщение сохранено как черновик. Проверьте его выше и отправьте /broadcast_confirm для рассылки или /broadcast_cancel для отмены.");return;
+    }
+  }
   switch (command) {
+    case "/stopads":
+    case "/ads":
+    case "/reminders_off":
+    case "/reminders_on": {
+      if (!audience) {await send(chatId,"Настройки доступны только в личном чате с ботом.");return;}
+      const ads=command==="/stopads"||command==="/ads";
+      const enabled=command==="/ads"||command==="/reminders_on";
+      await audience.setBotPreference(String(fromId),ads?"ads":"reminders",enabled);
+      await send(chatId,ads ? (enabled ? "Рекламные сообщения включены. Учитывается также настройка «Акции и предложения» в мини-аппе." : "Рекламные сообщения отключены. Включить: /ads.") : (enabled ? "Напоминания о рулетке включены." : "Напоминания о рулетке отключены. Включить: /reminders_on."));return;
+    }
     case "/start": {
       const match = /^ref([a-f0-9]{18})$/.exec(text.split(/\s+/)[1] ?? "");
       if (match && message.from && message.chat.type === "private") {
@@ -196,6 +244,10 @@ async function main() {
     { command: "app", description: "Открыть мини-апп" },
     { command: "status", description: "Состояние подписки" },
     { command: "help", description: "Справка" },
+    { command: "stopads", description: "Отключить рекламные сообщения" },
+    { command: "ads", description: "Включить рекламные сообщения" },
+    { command: "reminders_off", description: "Отключить напоминания о рулетке" },
+    { command: "reminders_on", description: "Включить напоминания о рулетке" },
   ];
   const cmdResult = await telegramApi("setMyCommands", { commands }, token);
   if (!cmdResult.ok) process.stderr.write(`[bot] setMyCommands failed: ${cmdResult.description}\n`);
@@ -229,7 +281,7 @@ async function main() {
     }
     for (const update of updates.result) {
       offset = update.update_id + 1;
-      if (!update.message?.text) continue;
+      if (!update.message) continue;
       try {
         await handle(update.message);
       } catch {

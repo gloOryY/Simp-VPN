@@ -88,6 +88,7 @@ export async function POST(
         return { orderId: order.id, state: order.status, duplicate: true, jobId: job?.id ?? null };
       }
 
+      if (order.discountPercent > 0 && (!order.discountExpiresAt || order.discountExpiresAt.getTime() <= Date.now())) return { error: "discount_expired" as const };
       if (order.currency !== "RUB") return { error: "legacy_order" as const };
       if (!canTransitionOrder(order.status, "paid") || !canTransitionOrder("paid", "provisioning")) return { error: "invalid_transition" as const };
       const [account] = await tx.update(balanceAccounts)
@@ -234,6 +235,7 @@ export async function POST(
     if ("error" in result) {
       const codes: Record<string, [number, string]> = {
         insufficient_balance: [409, "insufficient_balance"],
+        discount_expired: [409, "discount_expired"],
         legacy_order: [409, "legacy_order"],
         not_found: [404, "order_not_found"],
         not_pending: [409, "order_not_pending"],
@@ -243,7 +245,7 @@ export async function POST(
       };
       const errorCode: string = typeof result.error === "string" ? result.error : "order_conflict";
       const [status, code] = codes[errorCode] ?? [409, "order_conflict"];
-      const message = errorCode === "insufficient_balance" ? "Недостаточно средств на балансе. Пополните баланс." : errorCode === "legacy_order" ? "Старый заказ недоступен. Создайте новый." : errorCode === "amount_mismatch" || errorCode === "payment_mismatch"
+      const message = errorCode === "discount_expired" ? "Срок скидки закончился. Выберите тариф заново." : errorCode === "insufficient_balance" ? "Недостаточно средств на балансе. Пополните баланс." : errorCode === "legacy_order" ? "Старый заказ недоступен. Создайте новый." : errorCode === "amount_mismatch" || errorCode === "payment_mismatch"
         ? "Сумма или валюта платежа не совпала. Доступ не выдан."
         : errorCode === "not_found"
           ? "Заказ не найден."

@@ -90,7 +90,7 @@ export function verifyTelegramInitData(
   return { ok: true, user, authDate };
 }
 
-type TelegramApiResult<T> = { ok: true; result: T } | { ok: false; description: string; errorCode: number };
+type TelegramApiResult<T> = { ok: true; result: T } | { ok: false; description: string; errorCode: number; retryAfterSeconds?: number };
 
 /** Minimal Bot API caller. Never logs the token. */
 export async function telegramApi<T = unknown>(
@@ -105,11 +105,11 @@ export async function telegramApi<T = unknown>(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(method === "getUpdates" ? 65_000 : 15_000),
     });
     const body = (await response.json().catch(() => null)) as
       | { ok: true; result: T }
-      | { ok: false; description?: string; error_code?: number }
+      | { ok: false; description?: string; error_code?: number; parameters?: { retry_after?: number } }
       | null;
     if (!body || typeof body !== "object") {
       return { ok: false, description: "empty Telegram response", errorCode: response.status };
@@ -119,6 +119,7 @@ export async function telegramApi<T = unknown>(
       ok: false,
       description: body.description ?? "telegram api error",
       errorCode: body.error_code ?? response.status,
+      ...(typeof body.parameters?.retry_after === "number" ? {retryAfterSeconds:body.parameters.retry_after} : {}),
     };
   } catch (error) {
     return { ok: false, description: error instanceof Error ? error.name : "network error", errorCode: 0 };

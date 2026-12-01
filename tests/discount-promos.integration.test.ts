@@ -1,0 +1,41 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash, createHmac, randomUUID } from "node:crypto";
+import { Client } from "pg";
+const origin=process.env.NIGHTLINK_TEST_URL, dbUrl=process.env.NIGHTLINK_TEST_DATABASE_URL, token=process.env.NIGHTLINK_TEST_BOT_TOKEN, adminId=process.env.NIGHTLINK_TEST_PROMO_ADMIN_ID;
+test("only admin creates timed discounts, concurrent redemption respects limits and expired orders cannot be paid",{skip:!origin||!dbUrl||!token||!adminId},async()=>{
+ const db=new Client({connectionString:dbUrl});await db.connect();const userIds:string[]=[];let promoId:string|undefined;
+ const code=`SALE${randomUUID().replaceAll('-','').slice(0,12).toUpperCase()}`;
+ try {
+  const p=new URLSearchParams({auth_date:String(Math.floor(Date.now()/1000)),user:JSON.stringify({id:Number(adminId),first_name:"Promo test"})});const data=[...p].sort(([a],[b])=>a<b?-1:a>b?1:0).map(([k,v])=>`${k}=${v}`).join("\n");const key=createHmac('sha256','WebAppData').update(token!).digest();p.set('hash',createHmac('sha256',key).update(data).digest('hex'));
+  const login=await fetch(`${origin}/api/auth/telegram`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({initData:p.toString()})});assert.equal(login.status,200);const admin=login.headers.get('set-cookie')!.split(';')[0];
+  const session=async()=>{const r=await fetch(`${origin}/api/demo/session`,{method:'POST',headers:{'content-type':'application/json'},body:'{}'});assert.equal(r.status,200);const cookie=r.headers.get('set-cookie')!.split(';')[0];const hash=createHash('sha256').update(cookie.split('=')[1]).digest('hex');userIds.push((await db.query('select id from users where demo_session_hash=$1',[hash])).rows[0].id);return cookie};
+  const [a,b]=await Promise.all([session(),session()]);
+  const call=(path:string,cookie:string,method='GET',body?:object,site=origin!)=>fetch(`${origin}${path}`,{method,headers:{cookie,origin:site,'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+  const body={code,percent:25,hours:4,maxUses:1};
+  assert.equal((await call('/api/admin/discount-promos',a,'POST',body)).status,403);
+  assert.equal((await call('/api/admin/discount-promos',admin,'POST',body,'https://evil.example')).status,403);
+  assert.equal((await call('/api/admin/discount-promos',admin,'POST',{...body,percent:100})).status,400);
+  const created=await call('/api/admin/discount-promos',admin,'POST',body);assert.equal(created.status,201);const promo=(await created.json()).promo;promoId=promo.id;
+  const remaining=new Date(promo.expiresAt).getTime()-new Date(promo.createdAt).getTime();assert.ok(Math.abs(remaining-4*3600000)<5000);
+  assert.equal((await call('/api/admin/discount-promos',admin,'POST',body)).status,409);
+  assert.equal((await call('/api/balance/promo',a,'POST',{code},'https://evil.example')).status,403);
+  const [ra,rb]=await Promise.all([call('/api/balance/promo',a,'POST',{code}),call('/api/balance/promo',b,'POST',{code})]);assert.deepEqual([ra.status,rb.status].sort(),[200,409]);const winner=ra.status===200?a:b;
+  assert.equal((await call('/api/balance/promo',winner,'POST',{code})).status,409);
+  const row=(await db.query('select used_count from discount_promo_codes where id=$1',[promoId])).rows[0];assert.equal(row.used_count,1);
+  const winnerHash=createHash('sha256').update(winner.split('=')[1]).digest('hex');
+  const winnerId=(await db.query('select id from users where demo_session_hash=$1',[winnerHash])).rows[0].id;
+  const telegramId=`9${Date.now()}${Math.floor(Math.random()*1000)}`;
+  await db.query('update users set telegram_id=$1 where id=$2',[telegramId,winnerId]);
+  const spun=await call('/api/roulette',winner,'POST',{});assert.equal(spun.status,200);
+  const reminders=(await db.query("select d.telegram_id,d.available_at,s.created_at from bot_deliveries d join roulette_spins s on s.id=d.spin_id where s.user_id=$1 and d.kind='roulette'",[winnerId])).rows;
+  assert.equal(reminders.length,1);assert.equal(reminders[0].telegram_id,telegramId);assert.equal(new Date(reminders[0].available_at).getTime()-new Date(reminders[0].created_at).getTime(),24*3600000);
+  await db.query("insert into roulette_spins(user_id,kind,value,discount_expires_at) values($1,'discount',15,now()+interval '10 hours')",[winnerId]);
+  const catalog=await (await call('/api/plans',winner)).json();assert.equal(catalog.discount.percent,25);assert.equal(catalog.plans.find((x:{code:string})=>x.code==='30-days').priceKopecks,22425);
+  const orderResponse=await call('/api/orders',winner,'POST',{planCode:'30-days',priceKopecks:1});assert.equal(orderResponse.status,201);const order=(await orderResponse.json()).order;assert.equal(order.priceKopecks,22425);
+  await db.query("update discount_promo_codes set expires_at=now()-interval '1 second' where id=$1",[promoId]);await db.query("update orders set discount_expires_at=now()-interval '1 second' where id=$1",[order.id]);
+  assert.equal((await call(`/api/orders/${order.id}/demo-pay`,winner,'POST',{scenario:'success'})).status,409);
+  await db.query("update roulette_spins set discount_expires_at=now()-interval '1 second' where user_id=$1 and kind='discount'",[winnerId]);
+  const expired=await (await call('/api/plans',winner)).json();assert.equal(expired.discount,null);
+ } finally {for(const id of userIds)await db.query('delete from users where id=$1',[id]);if(promoId)await db.query('delete from discount_promo_codes where id=$1',[promoId]);await db.end();}
+});

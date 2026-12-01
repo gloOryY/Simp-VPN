@@ -2,6 +2,10 @@ import { and, eq } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { db } from "@/db";
 import { orders, plans } from "@/db/schema";
+import { activeDiscount } from "@/lib/discounts";
+import { discountPrice } from "@/lib/roulette-prizes";
+import { isDemoAuthEnabled } from "@/lib/demo-auth";
+import { isDemoGatewayEnabled } from "@/lib/gateway";
 import { jsonError, noStoreHeaders, readJsonObject } from "@/lib/http";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/route-auth";
@@ -54,6 +58,7 @@ export async function POST(request: Request) {
       .limit(1);
     if (!plan) return jsonError(404, "plan_not_found", "Тариф больше недоступен. Обновите список тарифов.");
 
+    const discount = isDemoAuthEnabled() && isDemoGatewayEnabled() ? await activeDiscount(auth.user.id) : null;
     const [order] = await db
       .insert(orders)
       .values({
@@ -63,7 +68,9 @@ export async function POST(request: Request) {
         planCodeSnapshot: plan.code,
         planTitleSnapshot: plan.title,
         durationDaysSnapshot: plan.durationDays,
-        priceKopecksSnapshot: plan.priceKopecks,
+        priceKopecksSnapshot: discount ? discountPrice(plan.priceKopecks, discount.percent) : plan.priceKopecks,
+        discountPercent: discount?.percent ?? 0,
+        discountExpiresAt: discount ? new Date(discount.expiresAt) : null,
         currency: "RUB",
         status: "pending",
         requestKey,
