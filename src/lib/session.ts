@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { sessionCookiePolicy } from "@/lib/session-cookie-policy";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
@@ -18,17 +19,20 @@ function isValidRaw(raw: string | undefined): raw is string {
 /** Raw session token from the cookie, if present and well-formed. */
 export async function getSessionRaw(): Promise<string | null> {
   const cookieJar = await cookies();
-  const raw = cookieJar.get(SESSION_COOKIE)?.value;
+  const policy = sessionCookiePolicy((await headers()).get("host"), process.env.NODE_ENV);
+  const raw = cookieJar.get(policy.name)?.value;
   return isValidRaw(raw) ? raw : null;
 }
 
 /** Write (or refresh) the HttpOnly session cookie for a known raw token. */
 export async function setSessionRaw(raw: string) {
   const cookieJar = await cookies();
-  cookieJar.set(SESSION_COOKIE, raw, {
+  const policy = sessionCookiePolicy((await headers()).get("host"), process.env.NODE_ENV);
+  cookieJar.set(policy.name, raw, {
     httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    sameSite: policy.sameSite,
+    secure: policy.secure,
+    partitioned: policy.partitioned,
     path: "/",
     maxAge: SESSION_MAX_AGE_SECONDS,
   });

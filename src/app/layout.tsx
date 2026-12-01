@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { TelegramSdk } from "@/components/telegram-sdk";
 import { Providers } from "./providers";
 import "./globals.css";
+import "./loading-video.css";
 
 export const metadata: Metadata = {
   title: "Simpsons VPN — подписка Happ VPN",

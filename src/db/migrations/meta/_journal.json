@@ -22,6 +22,34 @@
       "when": 1796034550581,
       "tag": "0002_upstream_admin",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796120675568,
+      "tag": "0003_roulette",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796124764080,
+      "tag": "0004_promos_bot_messages",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796125114686,
+      "tag": "0005_backfill_bot_chats",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796125207513,
+      "tag": "0006_backfill_roulette_reminders",
+      "breakpoints": true
     }
   ]
 }

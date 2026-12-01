@@ -2,6 +2,8 @@
 
 import Image from "next/image";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Roulette } from "@/components/roulette";
+import { LoadingScreen } from "@/components/loading-video";
 import { AdminPanel } from "@/components/admin-panel";
 import { BalanceTab, ReferralsTab, ProfileTab, InfoTab } from "@/components/account-tabs";
 import { formatKopecks } from "@/lib/money";
@@ -13,7 +15,7 @@ import {
   subscribeTelegramEnv,
 } from "@/lib/telegram-webapp";
 
-type Plan = { id: string; code: string; title: string; durationDays: number; priceKopecks: number };
+type Plan = { id: string; code: string; title: string; durationDays: number; priceKopecks: number; originalPriceKopecks: number };
 type HealthItem = { state: string; note: string };
 type Subscription = {
   status: "none" | "provisioning" | "active" | "expired" | "support_required";
@@ -54,7 +56,7 @@ type AppConfig = {
   health: { ingress: HealthItem; upstream: HealthItem };
 };
 type DemoScenario = "success" | "cancelled" | "provisioning_failure" | "amount_mismatch";
-type View = "tab" | "plans" | "checkout" | "result";
+type View = "tab" | "plans" | "checkout" | "result" | "roulette";
 type Tab = "home" | "subscription" | "balance" | "referrals" | "profile" | "support" | "info" | "admin";
 
 class ApiError extends Error {
@@ -161,28 +163,43 @@ export default function HomePage() {
     queryKey: ["app-config"],
     queryFn: () => api<AppConfig>("/api/config"),
   });
-  const plansQuery = useQuery({
-    queryKey: ["plans"],
-    queryFn: () => api<{ currency: string; plans: Plan[] }>("/api/plans"),
-  });
   const sessionQuery = useQuery({
     queryKey: ["session", inTelegram ? "telegram" : "demo"],
-    queryFn: () =>
-      inTelegram
-        ? api<{ user: { displayName: string }; demo: boolean }>("/api/auth/telegram", {
+    queryFn: async () => {
+      const session = inTelegram
+        ? await api<{ user: { displayName: string }; demo: boolean }>("/api/auth/telegram", {
             method: "POST",
             body: JSON.stringify({ initData: tgEnv.initData }),
           })
-        : api<{ user: { displayName: string }; demo: boolean }>("/api/demo/session", {
+        : await api<{ user: { displayName: string }; demo: boolean }>("/api/demo/session", {
             method: "POST",
             body: "{}",
-          }),
+          });
+      // A successful login response alone does not prove the browser accepted
+      // the HttpOnly cookie, especially inside a cross-site preview iframe.
+      try {
+        await api<MeResponse>("/api/me");
+      } catch (error) {
+        if (error instanceof ApiError && error.code === "authentication_required") {
+          throw new ApiError("Браузер не сохранил сессию. Откройте приложение в отдельном окне или разрешите cookies и повторите вход.", "session_cookie_blocked");
+        }
+        throw error;
+      }
+      return session;
+    },
     enabled:
       tgEnv.ready &&
       configQuery.data !== undefined &&
       (inTelegram ? configQuery.data.telegramAuthEnabled === true : configQuery.data.demoAuthEnabled === true),
-    retry: inTelegram ? 0 : 1,
+    retry: 0,
     staleTime: 10 * 60_000,
+  });
+  const plansQuery = useQuery({
+    queryKey: ["plans"],
+    queryFn: () => api<{ currency: string; plans: Plan[]; discount: {percent:number;expiresAt:string}|null }>("/api/plans"),
+    enabled: sessionQuery.isSuccess,
+    refetchInterval: view === "plans" ? 10_000 : false,
+    refetchOnMount: "always",
   });
   const meQuery = useQuery({
     queryKey: ["me"],
@@ -301,6 +318,13 @@ export default function HomePage() {
   const startButtonLabel = currentStatus === "active" ? "Продлить доступ" : "Выбрать тариф";
   const retryOrderId = meQuery.data?.retryOrder?.id ?? (latestOrder?.status === "provisioning_failed" ? latestOrder.id : undefined);
 
+  const authAvailable = inTelegram ? configQuery.data?.telegramAuthEnabled === true : configQuery.data?.demoAuthEnabled === true;
+  const startupLoading = !configQuery.isError && (
+    configQuery.isLoading || (!tgEnv.ready && !tgEnv.failed) ||
+    (tgEnv.ready && authAvailable && !sessionQuery.isSuccess && !sessionQuery.isError)
+  );
+  if (startupLoading) return <LoadingScreen fullScreen />;
+
   return (
     <div className="app-shell">
       <div className="ambient ambient-one" />
@@ -344,7 +368,7 @@ export default function HomePage() {
               <div className="status-card-footer"><span className="demo-live-dot" />Демо · реальный VPN-шлюз не подключён</div>
             </section>
 
-            <button className="button button-primary button-large" onClick={() => setView("plans")} disabled={!canUseDemo}>
+            <button className="button button-primary button-large" onClick={() => { void plansQuery.refetch(); setView("plans"); }} disabled={!canUseDemo}>
               <span>{startButtonLabel}</span><Icon name="arrow" size={19} />
             </button>
             {!canUseDemo && inTelegram && configQuery.data?.telegramAuthEnabled === false && (
@@ -357,9 +381,10 @@ export default function HomePage() {
             {configQuery.isLoading && <div className="loading-line"><span className="spinner" />Подключаем приложение…</div>}
             {configQuery.isError && <div className="inline-error">Не удалось загрузить настройки приложения. <button className="text-action" onClick={() => configQuery.refetch()}>Повторить</button></div>}
             {sessionQuery.isError && (inTelegram ? configQuery.data?.telegramAuthEnabled : configQuery.data?.demoAuthEnabled) && (
-              <div className="inline-error">{inTelegram ? "Не удалось войти через Telegram." : "Не удалось открыть демо-сессию."} <button className="text-action" onClick={() => sessionQuery.refetch()}>Повторить</button></div>
+              <div className="inline-error" role="alert">{sessionQuery.error instanceof ApiError && sessionQuery.error.code === "session_cookie_blocked" ? sessionQuery.error.message : (inTelegram ? "Не удалось войти через Telegram." : "Не удалось открыть демо-сессию.")} <button className="text-action" onClick={() => sessionQuery.refetch()}>Повторить</button></div>
             )}
 
+            <button className="roulette-entry" onClick={() => setView("roulette")} disabled={!canUseDemo}><span className="roulette-entry-icon" aria-hidden="true">✦</span><span><strong>Ежедневная рулетка</strong><small>Бесплатная прокрутка и демо-призы</small></span><span aria-hidden="true">→</span></button>
             <div className="account-grid"><button className="account-card account-tile" onClick={() => goTab("balance")}><strong>Баланс · {homeBalance.data ? formatKopecks(homeBalance.data.amountKopecks) : "—"}</strong><small>Пополнить и история →</small></button><button className="account-card account-tile" onClick={() => goTab("referrals")}><strong>Рефералы · {homeReferrals.data?.referrals.length ?? "—"}</strong><small>Пригласить друзей →</small></button></div>
             <section className="how-card">
               <div className="section-heading"><div><p className="eyebrow">ВСЁ ПРОСТО</p><h2>Как это работает</h2></div><span className="spark-badge"><Icon name="spark" size={17} /></span></div>
@@ -445,11 +470,14 @@ export default function HomePage() {
           </section>
         )}
 
+        {view === "roulette" && <Roulette onBack={() => goTab("home")} enabled={canUseDemo} />}
+
         {view === "plans" && (
           <section className="view-content" aria-labelledby="plans-title">
             <button className="back-link" onClick={() => setView("tab")}><span aria-hidden="true">←</span> Назад</button>
             <div className="page-heading compact-heading"><p className="eyebrow">ВЫБЕРИТЕ СРОК</p><h1 id="plans-title">Тарифы</h1><p>Точная длительность. Цена загружается из каталога сервера.</p></div>
             <div className="demo-note"><span className="note-icon"><Icon name="spark" size={16} /></span><span>Демо-цены в рублях. Оплата производится с демо-баланса.</span></div>
+            {plansQuery.data?.discount && <div className="roulette-active">Скидка −{plansQuery.data.discount.percent}% на все тарифы · до {formatDate(plansQuery.data.discount.expiresAt)} МСК</div>}
             {plansQuery.isLoading && <LoadingCard label="Загружаем тарифы…" />}
             {plansQuery.isError && <RetryCard label="Не удалось загрузить тарифы." onRetry={() => plansQuery.refetch()} />}
             {plansQuery.data && (
@@ -459,7 +487,7 @@ export default function HomePage() {
                     {index === 1 && <span className="popular-label">ПОПУЛЯРНЫЙ ВЫБОР</span>}
                     <div className="plan-card-main"><div><h2>{plan.durationDays}<small>дней</small></h2><p>{plan.durationDays === 30 ? "На месяц" : plan.durationDays === 60 ? "На два месяца" : "На три месяца"}</p></div><span className="plan-spark"><Icon name="spark" size={17} /></span></div>
                     <div className="plan-divider" />
-                    <div className="plan-price-row"><div><span>Итого</span><strong>{formatKopecks(plan.priceKopecks)}</strong></div><button className="button button-primary plan-select" disabled={!canUseDemo || createOrderMutation.isPending} onClick={() => void beginCheckout(plan)}>
+                    <div className="plan-price-row"><div><span>Итого {plan.originalPriceKopecks > plan.priceKopecks && <del>{formatKopecks(plan.originalPriceKopecks)}</del>}</span><strong>{formatKopecks(plan.priceKopecks)}</strong></div><button className="button button-primary plan-select" disabled={!canUseDemo || createOrderMutation.isPending} onClick={() => void beginCheckout(plan)}>
                       {createOrderMutation.isPending && selectedPlan?.code === plan.code ? <span className="spinner" /> : <>Выбрать<Icon name="arrow" size={17} /></>}
                     </button></div>
                   </article>
@@ -489,7 +517,7 @@ export default function HomePage() {
               <label className={`scenario-option ${scenario === "provisioning_failure" ? "selected" : ""}`}><input type="radio" name="scenario" value="provisioning_failure" checked={scenario === "provisioning_failure"} onChange={() => setScenario("provisioning_failure")} /><span className="radio-mark" /><span><strong>Сбой выдачи доступа</strong><small>Платёж записан, заказ ждёт повтора</small></span></label>
               <label className={`scenario-option ${scenario === "amount_mismatch" ? "selected" : ""}`}><input type="radio" name="scenario" value="amount_mismatch" checked={scenario === "amount_mismatch"} onChange={() => setScenario("amount_mismatch")} /><span className="radio-mark" /><span><strong>Несовпадение суммы</strong><small>Заказ должен быть отклонён без доступа</small></span></label>
             </fieldset>
-            {paymentMutation.isError && <div className="inline-error" role="alert">{paymentMutation.error.message} {paymentMutation.error instanceof ApiError && paymentMutation.error.code === "insufficient_balance" && <button className="text-action" onClick={() => goTab("balance")}>Пополнить баланс</button>}</div>}
+            {paymentMutation.isError && <div className="inline-error" role="alert">{paymentMutation.error.message} {paymentMutation.error instanceof ApiError && paymentMutation.error.code === "discount_expired" && <button className="text-action" onClick={() => { void plansQuery.refetch(); setView("plans"); }}>Выбрать тариф заново</button>} {paymentMutation.error instanceof ApiError && paymentMutation.error.code === "insufficient_balance" && <button className="text-action" onClick={() => goTab("balance")}>Пополнить баланс</button>}</div>}
             <button className="button button-primary button-large" disabled={!canUseDemo || !completedOrder || paymentMutation.isPending} onClick={() => completedOrder && paymentMutation.mutate({ orderId: completedOrder.id, selectedScenario: scenario })}>
               {paymentMutation.isPending ? <><span className="spinner" />Обрабатываем…</> : <><span>Запустить: {selectedScenarioLabel}</span><Icon name="arrow" size={19} /></>}
             </button>
@@ -516,8 +544,8 @@ export default function HomePage() {
       </main>
 
       <nav className="bottom-nav" aria-label="Основная навигация">
-        <button type="button" className={view === "tab" && activeTab === "home" ? "nav-item nav-active" : "nav-item"} onClick={() => goTab("home")} aria-current={view === "tab" && activeTab === "home" ? "page" : undefined}><Icon name="home" size={20} /><span>Главная</span></button>
-        <button type="button" className={(view !== "tab" || activeTab === "subscription") ? "nav-item nav-active" : "nav-item"} onClick={() => goTab("subscription")} aria-current={view === "tab" && activeTab === "subscription" ? "page" : undefined}><Icon name="spark" size={20} /><span>Подписка</span></button>
+        <button type="button" className={(view === "roulette" || (view === "tab" && activeTab === "home")) ? "nav-item nav-active" : "nav-item"} onClick={() => goTab("home")} aria-current={view === "tab" && activeTab === "home" ? "page" : undefined}><Icon name="home" size={20} /><span>Главная</span></button>
+        <button type="button" className={((view !== "tab" && view !== "roulette") || (view === "tab" && activeTab === "subscription")) ? "nav-item nav-active" : "nav-item"} onClick={() => goTab("subscription")} aria-current={view === "tab" && activeTab === "subscription" ? "page" : undefined}><Icon name="spark" size={20} /><span>Подписка</span></button>
         <button type="button" className={view === "tab" && activeTab === "balance" ? "nav-item nav-active" : "nav-item"} onClick={() => goTab("balance")} aria-current={view === "tab" && activeTab === "balance" ? "page" : undefined}><Icon name="wallet" size={20} /><span>Баланс</span></button>
         <button type="button" className={view === "tab" && activeTab === "referrals" ? "nav-item nav-active" : "nav-item"} onClick={() => goTab("referrals")} aria-current={view === "tab" && activeTab === "referrals" ? "page" : undefined}><Icon name="users" size={20} /><span>Рефералы</span></button>
         <button type="button" className={view === "tab" && activeTab === "support" ? "nav-item nav-active" : "nav-item"} onClick={() => goTab("support")} aria-current={view === "tab" && activeTab === "support" ? "page" : undefined}><Icon name="chat" size={20} /><span>Поддержка</span></button>
@@ -532,7 +560,7 @@ function DemoBanner() {
 }
 
 function LoadingCard({ label }: { label: string }) {
-  return <div className="loading-card"><span className="spinner" />{label}</div>;
+  return <LoadingScreen label={label} />;
 }
 
 function RetryCard({ label, onRetry }: { label: string; onRetry: () => void }) {

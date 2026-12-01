@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { users, referralClaims } from "@/db/schema";
+import { users, referralClaims, botChats } from "@/db/schema";
 import { jsonError, noStoreHeaders, readJsonObject } from "@/lib/http";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { issueSessionForUser } from "@/lib/session";
@@ -71,6 +71,7 @@ export async function POST(request: Request) {
     }
     if (!user) return jsonError(503, "session_unavailable", "Не удалось создать сессию Telegram.");
 
+    await db.insert(botChats).values({telegramId}).onConflictDoNothing();
     const sessionUser = await issueSessionForUser(user);
     return Response.json(
       {

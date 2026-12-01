@@ -1,0 +1,12 @@
+/* Match the video's dark-blue background and blend its varying edges. */
+.app-shell:has(.video-only-loader) { background:#00041e; }
+.app-shell:has(.video-only-loader) .ambient { display:none; }
+.video-only-loader { display:grid; place-items:center; width:100%; min-height:360px; padding:24px 12px; background:#00041e; }
+.video-only-loader-full { position:fixed; inset:0; z-index:100; min-height:100dvh; padding:max(24px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom)); }
+.video-only-loader-video {
+  display:block; width:min(130px, 100%); height:auto; aspect-ratio:624 / 848; object-fit:contain;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 5%, #000 95%, transparent), linear-gradient(to bottom, transparent, #000 4%, #000 92%, transparent);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(to right, transparent, #000 5%, #000 95%, transparent), linear-gradient(to bottom, transparent, #000 4%, #000 92%, transparent);
+  mask-composite: intersect;
+}

@@ -141,6 +141,8 @@ export const orders = pgTable(
     legacyPriceStarsSnapshot: integer("price_stars_snapshot"),
     /** Order price snapshot in kopecks (RUB minor units). */
     priceKopecksSnapshot: integer("price_kopecks_snapshot").notNull(),
+    discountPercent: integer("discount_percent").notNull().default(0),
+    discountExpiresAt: timestamp("discount_expires_at", { withTimezone: true }),
     requestKey: text("request_key"),
     currency: text("currency").notNull().default("RUB"),
     status: orderStatusEnum("status").notNull().default("pending"),
@@ -417,3 +419,72 @@ export const upstreamOutbounds = pgTable("upstream_outbounds", {
   lastError: text("last_error"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Roulette draws are server-generated, and discounts expire after ten hours. */
+export const rouletteSpins = pgTable("roulette_spins", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  kind: text("kind").notNull(),
+  value: integer("value").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  discountExpiresAt: timestamp("discount_expires_at", { withTimezone: true }),
+}, (table) => [
+  index("roulette_spins_user_time_idx").on(table.userId, table.createdAt),
+  check("roulette_prize_valid", sql`(${table.kind} = 'empty' and ${table.value} = 0) or (${table.kind} = 'discount' and ${table.value} in (1,3,5,10,15,20)) or (${table.kind} = 'cash' and ${table.value} in (1,2,3,4,5,10,15,20,50,100))`),
+]);
+
+/** Admin-created subscription discounts, independent of demo balance bonuses. */
+export const discountPromoCodes = pgTable("discount_promo_codes", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  code: text("code").notNull().unique(),
+  percent: integer("percent").notNull(),
+  maxUses: integer("max_uses").notNull(),
+  usedCount: integer("used_count").notNull().default(0),
+  expiresAt: timestamp("expires_at", { withTimezone:true }).notNull(),
+  createdBy: uuid("created_by").references(() => users.id,{onDelete:"set null"}),
+  createdAt: timestamp("created_at", { withTimezone:true }).notNull().defaultNow(),
+}, table => [
+  check("discount_promo_limits",sql`${table.percent} between 1 and 99 and ${table.maxUses} > 0 and ${table.usedCount} between 0 and ${table.maxUses}`),
+]);
+export const discountPromoRedemptions = pgTable("discount_promo_redemptions", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  promoId: uuid("promo_id").notNull().references(()=>discountPromoCodes.id,{onDelete:"restrict"}),
+  userId: uuid("user_id").notNull().references(()=>users.id,{onDelete:"cascade"}),
+  createdAt: timestamp("created_at",{withTimezone:true}).notNull().defaultNow(),
+}, table => [uniqueIndex("discount_promo_user_uidx").on(table.promoId,table.userId),index("discount_promo_user_idx").on(table.userId)]);
+
+/** Known Telegram IDs; Telegram may reject delivery until a private chat is started. */
+export const botChats = pgTable("bot_chats", {
+  telegramId: text("telegram_id").primaryKey(),
+  adsEnabled: boolean("ads_enabled").notNull().default(true),
+  remindersEnabled: boolean("reminders_enabled").notNull().default(true),
+  blocked: boolean("blocked").notNull().default(false),
+  createdAt: timestamp("created_at",{withTimezone:true}).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at",{withTimezone:true}).notNull().defaultNow(),
+});
+export const botBroadcastDrafts = pgTable("bot_broadcast_drafts", {
+  adminTelegramId: text("admin_telegram_id").primaryKey(),
+  sourceChatId: text("source_chat_id").notNull(),
+  sourceMessageId: integer("source_message_id"),
+  createdAt: timestamp("created_at",{withTimezone:true}).notNull().defaultNow(),
+});
+export const botBroadcasts = pgTable("bot_broadcasts", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  adminTelegramId: text("admin_telegram_id").notNull(),
+  sourceChatId: text("source_chat_id").notNull(),
+  sourceMessageId: integer("source_message_id").notNull(),
+  createdAt: timestamp("created_at",{withTimezone:true}).notNull().defaultNow(),
+}, table => [uniqueIndex("bot_broadcast_source_uidx").on(table.sourceChatId,table.sourceMessageId)]);
+export const botDeliveries = pgTable("bot_deliveries", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  key: text("key").notNull().unique(),
+  telegramId: text("telegram_id").notNull(),
+  kind: text("kind").notNull(),
+  spinId: uuid("spin_id").references(()=>rouletteSpins.id,{onDelete:"cascade"}),
+  broadcastId: uuid("broadcast_id").references(()=>botBroadcasts.id,{onDelete:"cascade"}),
+  availableAt: timestamp("available_at",{withTimezone:true}).notNull().defaultNow(),
+  status: text("status").notNull().default("pending"),
+  lastError: text("last_error"),
+  createdAt: timestamp("created_at",{withTimezone:true}).notNull().defaultNow(),
+  finishedAt: timestamp("finished_at",{withTimezone:true}),
+}, table => [index("bot_deliveries_due_idx").on(table.status,table.availableAt),check("bot_delivery_kind_valid",sql`(${table.kind} = 'roulette' and ${table.spinId} is not null and ${table.broadcastId} is null) or (${table.kind} = 'broadcast' and ${table.spinId} is null and ${table.broadcastId} is not null)`),check("bot_delivery_status_valid",sql`${table.status} in ('pending','sending','sent','failed','skipped')`)]);

@@ -36,3 +36,11 @@ The upstream admin is an isolated credential store; parsing checks a conservativ
 The simulated gateway now requires `GATEWAY_ADAPTER=demo` and a non-production `NODE_ENV`. When absent, simulated ensure/revoke and demo subscription delivery fail closed; no real adapter exists yet. Existing queued demo jobs must not be reused as real paid orders. Production deployment remains blocked on an implemented and tested real gateway and payment provider.
 
 Official Platega callback documentation describes `X-MerchantId` and `X-Secret`, not a body signature: https://docs.platega.io/callback-%D0%BE%D0%B1-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B8-%D1%81%D1%82%D0%B0%D1%82%D1%83%D1%81%D0%B0-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%B8-29209725e0 . A signed-webhook requirement is therefore not satisfied by that documented mechanism. No production payment integration is provided.
+
+## Demo roulette
+
+Roulette prizes and discounts only operate when both local demo auth and the demo gateway are enabled; it is disabled in production. A spin is limited per user to one per rolling 24 hours and is serialized in PostgreSQL, but demo identities can be reset or multiplied: this is not production anti-fraud. Awards are test balance only. Discounts apply to demo orders, expire after ten hours, do not stack, and expired discounted pending orders must be recreated. Odds are published in the UI. Real-money promotions require legal review, durable abuse prevention, and payment integration first.
+
+## Bot campaigns and discount codes
+
+Campaigns use private Telegram IDs, admin-only draft/confirmation, a database queue and opt-out checks at send time. Telegram can refuse unreachable or blocked chats. `429` is retried; unknown network outcomes and process crashes are deliberately not retried automatically, so delivery can be uncertain. Albums and protected-message copies are not supported. Review opt-in/consent, retention, anti-spam and real Telegram delivery before production; broadcasts are not a proof of legal consent. Discount promo codes are demo-only, apply until their creation-based expiry, are per-user and capped under a database lock, and are not production-ready against throwaway identities. Real payments remain unimplemented.
