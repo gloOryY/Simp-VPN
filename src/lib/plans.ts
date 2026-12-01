@@ -30,7 +30,7 @@ export async function seedDemoCatalog() {
     .insert(gatewayHealth)
     .values([
       { component: "ingress", state: "unconfigured", note: "Демо: проверка доступности не выполняется" },
-      { component: "upstream", state: "unconfigured", note: "Разрешённый upstream не настроен" },
+      { component: "upstream", state: "unconfigured", note: "VPN-серверы не подключены и не проверяются" },
     ])
     .onConflictDoNothing({ target: gatewayHealth.component });
 }

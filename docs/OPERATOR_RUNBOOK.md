@@ -84,17 +84,11 @@ The customer may use **Сменить ссылку** after confirmation. The old
 
 - Configure a Telegram bot and validate signed `initData` server-side, including `auth_date` age, replay controls, and ownership. Keep demo auth disabled.
 - Implement Platega and/or Rolly Pay checkout and authenticated provider callbacks. Verify owner, amount, RUB currency, and unique provider charge IDs; credit balance transactionally and add reconciliation/refund tooling. Never enable demo top-ups in production.
-- Select one explicitly authorized upstream and one controlled ingress. Keep provider URLs/credentials server-side; fail closed when upstream health degrades.
+- Select a control panel and verify the owned H1Cloud nodes; see H1CLOUD_SETUP.md.
 - Integrate one documented management API; verify idempotent ensure/revoke, per-customer separation, existing-connection behavior, teardown/grace period, and no-refresh expiry revocation.
 - Validate the generated subscription format against a pinned Happ version and fixtures on a real client before advertising import support.
 - Configure HTTPS, production encryption keys, secure backups, migration review, shared rate limits, least-privilege secrets, alerting, and a real support contact.
 
-## Upstream admin (staging preparation only)
+## H1Cloud preparation
 
-Set `ADMIN_TELEGRAM_IDS` to the comma-separated Telegram numeric IDs allowed to administer the service, and `UPSTREAM_ENCRYPTION_KEY` to a dedicated random 32-byte hex key (generate with `openssl rand -hex 32`). Use a secret manager; back up the key securely. Losing it makes stored links unrecoverable. Restart the web service after configuration. Login via verified Telegram initData and open Profile → Администрирование. Local demo sessions cannot grant administrator access.
-
-Paste only links authorized for commercial use. The UI supports a deliberately narrow subset: VLESS/TCP Reality, VLESS WebSocket with TLS, and Hysteria 2; unsupported variants are rejected. Validation is syntactic only, not a connection test. Records start disabled and are encrypted with AES-256-GCM; metadata is masked, no upstream host or secret is returned. A keyed fingerprint supports deduplication. Create, enable, disable and delete are audited without raw credentials. The API is same-origin only on mutations; ensure the HTTPS proxy supplies the correct Host and X-Forwarded-Proto headers and does not accept untrusted forwarded headers. Admin storage does not configure a gateway or provide routing.
-
-Use a disposable test database and a test bot token for integration tests: set `NIGHTLINK_TEST_URL`, `NIGHTLINK_TEST_DATABASE_URL`, `NIGHTLINK_TEST_BOT_TOKEN`, `NIGHTLINK_TEST_ADMIN_ID` and `NIGHTLINK_TEST_NONADMIN_ID`; the server's ADMIN_TELEGRAM_IDS must include only the test admin ID. Then run `npm test`. Do not use real links or production credentials in tests.
-
-`GATEWAY_ADAPTER=demo` explicitly enables the local simulation only when `NODE_ENV` is not production. Without it the adapter refuses ensure/revoke, and demo subscription profiles return 503. The worker must receive the same setting as the web process. Never migrate demo outbox jobs into a real billing environment; there is no real gateway adapter in this revision.
+The legacy source importer and test passthrough were removed. No live gateway adapter is installed. See [H1Cloud setup](H1CLOUD_SETUP.md) for the proposed topology, safe handling of old data and go-live tests. The demo adapter is never a real VPN and is unavailable in production.

@@ -1,19 +1,23 @@
 "use client";
-import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { LoadingScreen } from "@/components/loading-video";
+
 import { AdminPromos } from "@/components/admin-promos";
 
-type Item = {id:string;label:string;region:string;protocol:string;transport:string;status:string;enabled:boolean;lastCheckedAt:string|null};
-type Result = {line:number;result:"added"|"duplicate"|"invalid";protocol?:string;transport?:string};
-async function request<T>(path:string,init?:RequestInit):Promise<T>{const r=await fetch(path,{...init,credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json",...init?.headers}});const value=await r.json();if(!r.ok)throw new Error(value?.error?.message ?? "Ошибка запроса");return value as T;}
-export function AdminPanel({onBack}:{onBack:()=>void}) {
- const qc=useQueryClient();const [label,setLabel]=useState("");const [region,setRegion]=useState("");const [links,setLinks]=useState("");const [results,setResults]=useState<Result[]>([]);
- const query=useQuery({queryKey:["admin-outbounds"],queryFn:()=>request<{outbounds:Item[]}>("/api/admin/outbounds"),retry:false});
- const add=useMutation({mutationFn:()=>request<{results:Result[]}>("/api/admin/outbounds",{method:"POST",body:JSON.stringify({label,region,links})}),onSuccess:async data=>{setLinks("");setResults(data.results);await qc.invalidateQueries({queryKey:["admin-outbounds"]})}});
- const change=useMutation({mutationFn:({id,enabled,remove}:{id:string;enabled?:boolean;remove?:boolean})=>request(`/api/admin/outbounds/${id}`,{method:remove?"DELETE":"PATCH",...(remove?{}:{body:JSON.stringify({enabled})})}),onSuccess:()=>qc.invalidateQueries({queryKey:["admin-outbounds"]})});
- return <section className="view-content"><button className="back-link" onClick={onBack}>← Профиль</button><div className="page-heading"><p className="eyebrow">ДОСТУП АДМИНИСТРАТОРА</p><h1>Панель администратора</h1><p>Добавляйте только источники, разрешённые для коммерческого использования. Проверка подключения и настройка шлюза пока не реализованы.</p></div>
- <AdminPromos />
- <section className="account-card"><h2>Добавить ссылки</h2><p>По одной ссылке на строку. Данные шифруются на сервере; после сохранения полные ссылки не отображаются. Записи создаются выключенными.</p><label className="field-label">Название<input value={label} maxLength={40} onChange={e=>setLabel(e.target.value)} autoComplete="off" /></label><label className="field-label">Регион (необязательно)<input value={region} maxLength={40} onChange={e=>setRegion(e.target.value)} autoComplete="off" /></label><label className="field-label">Ссылки<textarea value={links} onChange={e=>setLinks(e.target.value)} autoComplete="off" spellCheck={false} placeholder="Одна ссылка на строку" /></label><button className="button button-primary full-width" disabled={!links || !label || add.isPending} onClick={()=>add.mutate()}>Проверить и сохранить</button>{add.isError && <p className="inline-error" role="alert">{add.error.message}</p>}{results.length>0 && <div aria-live="polite"><p>Результат: адреса и ключи скрыты.</p>{results.map(x=><p key={x.line}>Строка {x.line}: {x.result === "added"?`сохранено · ${x.protocol} / ${x.transport}`:x.result === "duplicate"?"уже существует":"недопустимый или неподдерживаемый формат"} · ••••••••</p>)}</div>}</section>
- <section className="account-card"><h2>Сохранённые источники</h2>{query.isLoading && <LoadingScreen label="Загружаем источники…" />}{query.isError && <p className="inline-error">{query.error.message}</p>}{query.data?.outbounds.length===0 && <p>Нет записей.</p>}{query.data?.outbounds.map(x=><div className="admin-outbound" key={x.id}><strong>{x.label}</strong><p>{x.region || "Регион не указан"} · {x.protocol} / {x.transport} · адрес и ключ ••••••••</p><p>{x.enabled?"Включён":"Выключен"} · соединение не проверено</p><div className="admin-actions"><button className="button button-secondary" disabled={change.isPending} onClick={()=>change.mutate({id:x.id,enabled:!x.enabled})}>{x.enabled?"Выключить":"Включить"}</button><button className="button button-quiet" disabled={change.isPending} onClick={()=>{if(window.confirm("Удалить запись?"))change.mutate({id:x.id,remove:true})}}>Удалить</button></div></div>)}{change.isError && <p className="inline-error">{change.error.message}</p>}</section></section>;
+export function AdminPanel({ onBack }: { onBack: () => void }) {
+  return (
+    <section className="view-content">
+      <button className="back-link" onClick={onBack}>← Профиль</button>
+      <div className="page-heading">
+        <p className="eyebrow">ДОСТУП АДМИНИСТРАТОРА</p>
+        <h1>Панель администратора</h1>
+        <p>Управление собственными VPN-серверами готовится. Не добавляйте чужие подписки или ключи.</p>
+      </div>
+      <section className="account-card">
+        <h2>Серверы H1Cloud</h2>
+        <p><strong>Не подключены.</strong> Приложение пока не управляет VPN-нодами, не создаёт клиентские ключи и не проверяет их доступность.</p>
+        <p>Для подключения потребуется выбрать панель при заказе, настроить тестовый сервер и проверить управление через её API. Инструкция и ограничения — в файле docs/H1CLOUD_SETUP.md.</p>
+        <p>Демо-подписки не дают VPN-доступ. Не продавайте их клиентам.</p>
+      </section>
+      <AdminPromos />
+    </section>
+  );
 }
