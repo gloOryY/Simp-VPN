@@ -20,22 +20,18 @@
 - `demoGateway` is an in-memory-behavior simulation expressed through durable database records; it sends no network traffic and creates no actual VPN credential. No Moscow ingress, upstream exit, or real network topology is configured.
 - Ingress reachability and ingress-to-upstream health are separate fields but both remain `unconfigured`; neither has been probed. There are no LTE, carrier, or restricted-network availability claims.
 - `/sub/{token}` is a comment-only, no-store demo response. Happ's subscription formatting, `profile-title`, `announce`, `subscription-userinfo`, update behavior, and real-client import were not verified; the demo link must not be marketed as an importable working profile.
-- No upstream/provider credentials or provider subscription URL are present. No raw third-party configuration is copied or exposed.
+- No upstream/provider credentials are hardcoded or exposed by the application. Legacy database tables may still contain previously imported encrypted credentials; see H1CLOUD_SETUP.md.
 - Existing-connection teardown, immediate revoke, and a grace period cannot be evaluated because there is no live gateway. Expiry in the demo changes simulated state only.
 - The polling worker is provided, but there is no production-grade scheduler/lease monitoring, shared rate limiter, cross-region lock service, operator reconciliation console, or tested crash-injection suite yet.
 - No Telegram account farms, scraping, or upstream bot automation are part of this project.
 
 ## Production rule
 
-Do not enable customer sales or claim VPN connectivity until a documented management adapter, approved upstream, verified Happ format, production Telegram auth/payment path, independent ingress/upstream health checks, expiry revocation tests, real-client validation, and operator procedures have all been completed.
+Do not enable customer sales or claim VPN connectivity until a documented management adapter, verified owned H1Cloud nodes, verified Happ format, production Telegram auth/payment path, independent panel/node health checks, expiry revocation tests, real-client validation, and operator procedures have all been completed.
 
-## Staging admin preparation
+## H1Cloud preparation
 
-The upstream admin is an isolated credential store; parsing checks a conservative subset of URI syntax only and does not establish that an upstream is reachable, safe, licensed or compatible with any gateway. Stored sources are not applied to the demo adapter. AES-GCM encryption depends on a separately managed `UPSTREAM_ENCRYPTION_KEY`; loss of that key prevents recovery. An operator must configure trusted proxy headers and HTTPS for admin writes. There is no live gateway, health probe or production deployment validation in this increment.
-
-The simulated gateway now requires `GATEWAY_ADAPTER=demo` and a non-production `NODE_ENV`. When absent, simulated ensure/revoke and demo subscription delivery fail closed; no real adapter exists yet. Existing queued demo jobs must not be reused as real paid orders. Production deployment remains blocked on an implemented and tested real gateway and payment provider.
-
-Official Platega callback documentation describes `X-MerchantId` and `X-Secret`, not a body signature: https://docs.platega.io/callback-%D0%BE%D0%B1-%D0%B8%D0%B7%D0%BC%D0%B5%D0%BD%D0%B5%D0%BD%D0%B8%D0%B8-%D1%81%D1%82%D0%B0%D1%82%D1%83%D1%81%D0%B0-%D1%82%D1%80%D0%B0%D0%BD%D0%B7%D0%B0%D0%BA%D1%86%D0%B8%D0%B8-29209725e0 . A signed-webhook requirement is therefore not satisfied by that documented mechanism. No production payment integration is provided.
+The obsolete import and passthrough code has been removed; legacy database tables remain untouched for non-destructive upgrades. The application does not connect to H1Cloud, create real clients, revoke them, or test nodes. Both status fields remain unconfigured. See [H1Cloud setup](H1CLOUD_SETUP.md).
 
 ## Demo roulette
 
@@ -44,9 +40,3 @@ Roulette prizes and discounts only operate when both local demo auth and the dem
 ## Bot campaigns and discount codes
 
 Campaigns use private Telegram IDs, admin-only draft/confirmation, a database queue and opt-out checks at send time. Telegram can refuse unreachable or blocked chats. `429` is retried; unknown network outcomes and process crashes are deliberately not retried automatically, so delivery can be uncertain. Albums and protected-message copies are not supported. Review opt-in/consent, retention, anti-spam and real Telegram delivery before production; broadcasts are not a proof of legal consent. Discount promo codes are demo-only, apply until their creation-based expiry, are per-user and capped under a database lock, and are not production-ready against throwaway identities. Real payments remain unimplemented.
-
-## HTTPS subscription import (experimental)
-
-Admin-only HTTPS imports are stored encrypted and refreshed by the worker. Each redirect and DNS resolution is checked and connections pinned to validated public addresses; the download is size- and time-limited. This is defense in depth, not a substitute for network egress controls. Only TCP/443 is allowed. Plain or base64 lists are supported for the conservative protocols accepted by `parseUpstream`; JSON, unsupported variants, encrypted subscription envelopes and client-specific HWID challenges are not supported. No imported source is applied to a gateway or issued to any user. The last successful snapshot is retained after errors and must not be treated as live. See `docs/PROVIDER_TESTS.md` for unverified provider/device behavior.
-
-A gateway interface and demo-only no-op extension exist, but there is no live adapter or provisioning integration for real renewals; nothing here enforces revocation on an actual network. Passthrough is explicitly opt-in, non-production, and limited to an active demo subscription belonging to an allowlisted Telegram administrator; it is unavailable to paying customers. It sends raw provider credentials to whoever possesses that admin test URL, and cannot revoke credentials once copied. `/sub/{token}` remains fail-closed outside demo; no real gateway profile exists. Happ documents `profile-title`, `announce`, `subscription-userinfo` and `profile-update-interval` (https://www.happ.su/main/dev-docs/app-management); the test-only body parameters and profile have not been device-verified. No real sales should be enabled until the gateway, individual expiry, connection teardown and complete client path have been implemented and tested. Provider secrets can leak via passthrough even after a URL expires; do not use it as a revocable paid solution.

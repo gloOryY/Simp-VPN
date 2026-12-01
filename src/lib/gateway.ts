@@ -22,7 +22,7 @@ export interface GatewayAdapter {
 
 /**
  * Increment-1 adapter: deterministic and idempotent, with no network calls.
- * It deliberately creates no working VPN credential or upstream route.
+ * It deliberately creates no working VPN credential or network route.
  */
 export const demoGateway: GatewayAdapter = {
   async ensureClient(userId: string): Promise<DemoClient> {
@@ -44,8 +44,8 @@ export const demoGateway: GatewayAdapter = {
 
   async getHealth(): Promise<GatewayHealth> {
     return {
-      ingress: { state: "unconfigured", note: isDemoGatewayEnabled() ? "Демо-адаптер: ingress не проверяется" : "Шлюз не настроен" },
-      upstream: { state: "unconfigured", note: "Разрешённый upstream не настроен" },
+      ingress: { state: "unconfigured", note: isDemoGatewayEnabled() ? "Демо-адаптер: панель не проверяется" : "Панель управления не подключена" },
+      upstream: { state: "unconfigured", note: "VPN-серверы H1Cloud не подключены и не проверяются" },
     };
   },
 };

@@ -4,7 +4,6 @@ import {
   auditEvents,
   entitlements,
   gatewayCredentials,
-  gatewayHealth,
   orders,
   outboxJobs,
   plans,
@@ -166,13 +165,8 @@ export async function getSubscriptionSnapshot(userId: string, requestOrigin?: st
     .where(eq(entitlements.userId, userId))
     .limit(1);
 
-  const fallbackHealth = await demoGateway.getHealth();
-  const checks = await db.select().from(gatewayHealth);
-  const checkMap = new Map(checks.map((check) => [check.component, { state: check.state, note: check.note }]));
-  const health = {
-    ingress: checkMap.get("ingress") ?? fallbackHealth.ingress,
-    upstream: checkMap.get("upstream") ?? fallbackHealth.upstream,
-  };
+  // Old database health rows are not live probes and must not imply H1Cloud is connected.
+  const health = await demoGateway.getHealth();
 
   if (!row) {
     return {

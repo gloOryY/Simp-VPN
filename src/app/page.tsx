@@ -435,11 +435,11 @@ export default function HomePage() {
         {view === "tab" && activeTab === "info" && <InfoTab onBack={() => goTab("profile")} />}
         {view === "tab" && activeTab === "support" && (
           <section className="view-content support-view" aria-labelledby="support-title">
-            <div className="page-heading"><p className="eyebrow">МЫ НА СВЯЗИ</p><h1 id="support-title">Поддержка</h1><p>Проверим состояние отдельно: входной сервер и upstream — не одно и то же.</p></div>
+            <div className="page-heading"><p className="eyebrow">МЫ НА СВЯЗИ</p><h1 id="support-title">Поддержка</h1><p>Подключение собственных серверов ещё не настроено. Состояние сети не проверяется.</p></div>
             <DemoBanner />
             <div className="health-list">
-              <HealthRow label="Входной сервер · ingress" item={subscription?.health.ingress ?? configQuery.data?.health.ingress} />
-              <HealthRow label="Разрешённый выход · upstream" item={subscription?.health.upstream ?? configQuery.data?.health.upstream} />
+              <HealthRow label="Панель управления" item={subscription?.health.ingress ?? configQuery.data?.health.ingress} />
+              <HealthRow label="VPN-серверы" item={subscription?.health.upstream ?? configQuery.data?.health.upstream} />
             </div>
             <section className="support-card">
               <span className="support-icon"><Icon name="help" size={21} /></span>
@@ -619,7 +619,7 @@ function SubscriptionPanel({
         <div className="expiry-display"><span>{isExpired ? "Закончилась" : "Действует до"}</span><strong>{formatDate(subscription?.expiresAt ?? null)} МСК</strong></div>
         <div className="subscription-card-foot"><span><Icon name="shield" size={15} />Профиль остаётся тем же при продлении</span><span>{subscription?.plan?.durationDays ?? "—"} дней</span></div>
       </section>
-      <div className="demo-warning"><span>i</span><p><strong>Это тестовая подписка.</strong> В демо нет управляемого ingress или VPN-ключа; ссылка ниже не подключает сеть.</p></div>
+      <div className="demo-warning"><span>i</span><p><strong>Это тестовая подписка.</strong> В демо нет управляемого сервера или VPN-ключа; ссылка ниже не подключает сеть.</p></div>
       {subscription?.profileUrl && (
         <section className="profile-card">
           <div className="profile-heading"><span className="profile-link-icon"><Icon name="link" size={17} /></span><div><strong>Ссылка профиля</strong><small>Секретная ссылка · показывается только вам</small></div></div>
@@ -631,8 +631,8 @@ function SubscriptionPanel({
       )}
       <section className="connection-checks">
         <p className="eyebrow">СОСТОЯНИЕ СЕТИ</p>
-        <HealthRow label="Ingress" item={subscription?.health.ingress} />
-        <HealthRow label="Upstream" item={subscription?.health.upstream} />
+        <HealthRow label="Панель управления" item={subscription?.health.ingress} />
+        <HealthRow label="VPN-серверы" item={subscription?.health.upstream} />
       </section>
       {isExpired ? (
         <button className="button button-primary button-large" onClick={onChoose} disabled={!canUseDemo}>Продлить подписку<Icon name="arrow" size={19} /></button>

@@ -396,7 +396,7 @@ export const partnerApplications = pgTable(
   },
 );
 
-/** Admin-managed upstream credentials are encrypted, never sent to clients. */
+/** Legacy encrypted source tables retained for non-destructive upgrades; unused by the app. */
 export const upstreamSources = pgTable("upstream_sources", {
   id: uuid("id").defaultRandom().primaryKey(),
   label: text("label").notNull(),
@@ -489,7 +489,7 @@ export const botDeliveries = pgTable("bot_deliveries", {
   finishedAt: timestamp("finished_at",{withTimezone:true}),
 }, table => [index("bot_deliveries_due_idx").on(table.status,table.availableAt),check("bot_delivery_kind_valid",sql`(${table.kind} = 'roulette' and ${table.spinId} is not null and ${table.broadcastId} is null) or (${table.kind} = 'broadcast' and ${table.spinId} is null and ${table.broadcastId} is not null)`),check("bot_delivery_status_valid",sql`${table.status} in ('pending','sending','sent','failed','skipped')`)]);
 
-/** Downloaded provider subscriptions. URLs and all raw configs are encrypted at rest. */
+/** Legacy import table retained for non-destructive upgrades; unused by the app. */
 export const providerSubscriptions = pgTable("provider_subscriptions", {
   id: uuid("id").defaultRandom().primaryKey(),
   label: text("label").notNull(),
