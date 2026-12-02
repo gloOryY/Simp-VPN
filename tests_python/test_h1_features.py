@@ -21,7 +21,7 @@ class FeatureTests(unittest.TestCase):
         self.static.mkdir()
         (self.static / "index.html").write_text("ok")
         self.settings = Settings(ORIGIN, self.root / "db", self.static, TOKEN, local_insecure=True,
-                                 demo_enabled=True, admin_ids=frozenset({"42"}))
+                                 demo_enabled=True, admin_ids=frozenset({"42"}), roulette_enabled=True)
         self.app = create_app(self.settings)
         self.client = TestClient(self.app, base_url=ORIGIN)
         self.headers = {"origin": ORIGIN}

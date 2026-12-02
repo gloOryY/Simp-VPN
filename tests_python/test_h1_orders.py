@@ -16,7 +16,7 @@ class OrdersTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         root = Path(self.temp.name)
         static = root / "static"; static.mkdir(); (static / "index.html").write_text("ok")
-        self.app = create_app(Settings(ORIGIN, root / "db", static, TOKEN, local_insecure=True, demo_enabled=True))
+        self.app = create_app(Settings(ORIGIN, root / "db", static, TOKEN, local_insecure=True, demo_enabled=True, roulette_enabled=True))
         self.client = TestClient(self.app, base_url=ORIGIN)
         self.headers = {"origin":ORIGIN}
         self.client.post("/api/demo/session", json={}, headers=self.headers)

@@ -80,7 +80,7 @@ def process_one(settings, sender=call_telegram, now: int | None = None) -> bool:
             method = "sendMessage"
         elif not skip and item["kind"] == "roulette":
             latest = db.execute("SELECT id FROM demo_spins WHERE user_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1", (item["telegram_id"],)).fetchone()
-            skip = not settings.demo_enabled or not chat["reminders_enabled"] or not latest or latest["id"] != item["spin_id"]
+            skip = not settings.demo_enabled or not settings.roulette_enabled or not chat["reminders_enabled"] or not latest or latest["id"] != item["spin_id"]
             payload = {"chat_id":item["telegram_id"],"text":"🎰 Доступна бесплатная демо-прокрутка рулетки! Откройте мини-апп.","reply_markup":{"inline_keyboard":[[{"text":"Открыть мини-апп","web_app":{"url":settings.public_origin}}]]}}
             method = "sendMessage"
         elif not skip and item["kind"] == "manual_lifetime":

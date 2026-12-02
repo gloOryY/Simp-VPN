@@ -265,6 +265,7 @@ def register_features(app, settings, current_user):
     @app.get("/api/roulette")
     async def roulette_get(request: Request):
         if not settings.demo_enabled: return demo_error()
+        if not settings.roulette_enabled: return error(404, "not_found", "Маршрут не найден.")
         user, denied = user_or_error(request)
         if denied: return denied
         if not demo_access(user): return demo_error()
@@ -274,6 +275,7 @@ def register_features(app, settings, current_user):
     @app.post("/api/roulette")
     async def roulette_post(request: Request):
         if not settings.demo_enabled: return demo_error()
+        if not settings.roulette_enabled: return error(404, "not_found", "Маршрут не найден.")
         user, denied = user_or_error(request)
         if denied: return denied
         if not demo_access(user): return demo_error()

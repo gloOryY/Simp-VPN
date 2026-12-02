@@ -44,6 +44,12 @@ class H1AppTests(unittest.TestCase):
         self.assertEqual(response.json()["error"]["code"], "not_implemented")
         for path in ("/api/balance", "/api/roulette"):
             self.assertEqual(self.client.get(path).status_code, 403)
+        config = self.client.get("/api/config").json()
+        self.assertEqual(config["supportEmail"], "qwertyresgs@tutamail.com")
+        self.assertIn("telegra.ph", config["privacyUrl"])
+        self.assertIn("telegra.ph", config["termsUrl"])
+        self.assertFalse(config["rouletteEnabled"])
+        self.assertFalse(config["demoScenariosEnabled"])
         response = self.client.get("/sub/test")
         self.assertEqual(response.status_code, 503)
         self.assertNotIn("vless://", response.text)

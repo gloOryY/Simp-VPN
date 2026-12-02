@@ -5,7 +5,7 @@ from pathlib import Path
 
 import uvicorn
 
-from python_port.app import Settings, create_app
+from python_port.app import DEFAULT_SUPPORT_EMAIL, Settings, create_app
 
 
 def main() -> None:
@@ -28,6 +28,9 @@ def main() -> None:
         fulfillment_ids=frozenset(x.strip() for x in os.environ.get("FULFILLMENT_TELEGRAM_IDS", "").split(",") if x.strip()),
         bot_username=os.environ.get("TELEGRAM_BOT_USERNAME", "").removeprefix("@"),
         mini_app_short_name=os.environ.get("TELEGRAM_MINI_APP_SHORT_NAME", ""),
+        support_email=os.environ.get("SUPPORT_EMAIL", "").strip() or DEFAULT_SUPPORT_EMAIL,
+        roulette_enabled=os.environ.get("H1_ROULETTE_ENABLED") == "true",
+        demo_scenarios=os.environ.get("H1_DEMO_SCENARIOS") == "true",
     )
     port = int(os.environ.get("PORT", "8000"))
     if not 1 <= port <= 65535:

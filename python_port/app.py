@@ -29,6 +29,11 @@ HEALTH = {
     "ingress": {"state": "unconfigured", "note": "Панель управления не подключена"},
     "upstream": {"state": "unconfigured", "note": "VPN-серверы не подключены и не проверяются"},
 }
+# Public documents and support contact required by the payment provider review.
+PRIVACY_URL = "https://telegra.ph/POLITIKA-KONFIDENCIALNOSTI-08-12-99"
+TERMS_URL = "https://telegra.ph/PUBLICHNAYA-OFERTA-08-12-15"
+DEFAULT_SUPPORT_EMAIL = "qwertyresgs@tutamail.com"
+PLAN_LOCATIONS = "Германия, Нидерланды, Финляндия, Россия"
 
 
 @dataclass(frozen=True)
@@ -44,6 +49,9 @@ class Settings:
     fulfillment_ids: frozenset[str] = frozenset()
     bot_username: str = ""
     mini_app_short_name: str = ""
+    support_email: str = DEFAULT_SUPPORT_EMAIL
+    roulette_enabled: bool = False
+    demo_scenarios: bool = False
 
     def validate(self) -> None:
         parts = urlsplit(self.public_origin)
@@ -264,7 +272,12 @@ def create_app(settings: Settings) -> FastAPI:
         return {"product": "Simpsons VPN", "environment": "demo", "demoAuthEnabled": settings.demo_enabled and settings.local_insecure,
                 "demoPaymentsEnabled": demo_allowed, "telegramAuthEnabled": bool(settings.bot_token),
                 "miniAppUrl": settings.public_origin if settings.bot_token else None,
-                "liveConnectivity": False, "supportTelegramUrl": None, "supportEmail": None, "health": HEALTH}
+                "liveConnectivity": False, "supportTelegramUrl": None,
+                "supportEmail": settings.support_email or None,
+                "privacyUrl": PRIVACY_URL, "termsUrl": TERMS_URL,
+                "rouletteEnabled": settings.roulette_enabled,
+                "demoScenariosEnabled": settings.demo_scenarios,
+                "health": HEALTH}
 
     @app.get("/api/health")
     async def health():
@@ -284,13 +297,19 @@ def create_app(settings: Settings) -> FastAPI:
         available = inventory["available"] if inventory else 0
         plans = [{"id": f"demo-{days}", "code": code, "title": title, "durationDays": days,
                   "originalPriceKopecks": price,
-                  "priceKopecks": price * (100 - discount["percent"]) // 100 if discount else price}
+                  "priceKopecks": price * (100 - discount["percent"]) // 100 if discount else price,
+                  "description": f"Подписка на {days} дней",
+                  "devices": "1 устройство", "traffic": "Безлимит", "locations": PLAN_LOCATIONS,
+                  "delivery": "Доступ выдаётся автоматически после подтверждения оплаты"}
                  for code, (title, days, price) in PLANS.items()]
         if available > 0:
             plans.append({"id": "lifetime", "code": LIFETIME_CODE, "title": "Навсегда", "durationDays": None,
                           "originalPriceKopecks": LIFETIME_PRICE,
                           "priceKopecks": LIFETIME_PRICE * (100 - discount["percent"]) // 100 if discount else LIFETIME_PRICE,
-                          "available": available, "manualFulfillment": True})
+                          "available": available, "manualFulfillment": True,
+                          "description": "Подписка без ограничения по времени",
+                          "devices": "Без ограничений", "traffic": "Безлимит", "locations": PLAN_LOCATIONS,
+                          "delivery": "Доступ выдаётся вручную после подтверждения оплаты"})
         return {"currency": "RUB", "discount": discount, "plans": plans}
 
     @app.post("/api/auth/telegram")

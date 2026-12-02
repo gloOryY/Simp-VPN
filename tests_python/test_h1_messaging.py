@@ -21,7 +21,7 @@ def message(uid, text=None, message_id=1, **extra):
 class MessagingTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory(); root=Path(self.tmp.name); static=root/'static'; static.mkdir(); (static/'index.html').write_text('ok')
-        self.settings=Settings(ORIGIN,root/'db',static,TOKEN,local_insecure=True,demo_enabled=True,admin_ids=frozenset({'42'}))
+        self.settings=Settings(ORIGIN,root/'db',static,TOKEN,local_insecure=True,demo_enabled=True,admin_ids=frozenset({'42'}),roulette_enabled=True)
         self.app=create_app(self.settings); self.client=TestClient(self.app,base_url=ORIGIN); self.h={'origin':ORIGIN}
 
     def tearDown(self): self.client.close();self.tmp.cleanup()

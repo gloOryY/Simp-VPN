@@ -30,6 +30,10 @@ class CatalogTests(unittest.TestCase):
     def test_public_catalog_and_owner_inventory(self):
         plans=self.client.get('/api/plans').json()['plans']
         self.assertEqual([(p['code'],p['priceKopecks']) for p in plans],[('30-days',9000),('60-days',18000),('90-days',27000)])
+        self.assertEqual(plans[0]['devices'],'1 устройство')
+        self.assertEqual(plans[0]['traffic'],'Безлимит')
+        self.assertIn('Германия',plans[0]['locations'])
+        self.assertIn('автоматически',plans[0]['delivery'])
         self.assertIn('недоступна',self.command(123,'/add_lifetime 1',1))
         self.assertIn('Укажите количество',self.command(int(OWNER),'/add_lifetime -1',2))
         self.assertIn('в наличии 1',self.command(int(OWNER),'/добавитьтарифнавсегда 1',3))
@@ -37,6 +41,8 @@ class CatalogTests(unittest.TestCase):
         plan=self.client.get('/api/plans').json()['plans'][-1]
         self.assertEqual((plan['title'],plan['priceKopecks'],plan['available']),('Навсегда',110000,1))
         self.assertTrue(plan['manualFulfillment']); self.assertIsNone(plan['durationDays'])
+        self.assertEqual(plan['devices'],'Без ограничений')
+        self.assertIn('вручную',plan['delivery'])
         disabled=TestClient(create_app(Settings(ORIGIN,self.settings.database_path,self.settings.static_path,TOKEN,admin_ids=frozenset({OWNER}))),base_url=ORIGIN)
         self.assertEqual(disabled.post('/api/orders',json={'planCode':'lifetime'},headers=self.h).status_code,403)
         disabled.close()

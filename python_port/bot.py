@@ -44,7 +44,13 @@ def reply_for(message: dict, public_origin: str) -> tuple[int, str, dict | None]
     if command in ("/start", "/app"):
         return chat_id, "Simpsons VPN: приложение в разработке. Реальный VPN и оплата не подключены.", button
     if command == "/help":
-        return chat_id, "Команды: /start, /app, /status, /help, /stopads, /ads, /reminders_off, /reminders_on.", None
+        return chat_id, ("Команды: /start, /app, /status, /help, /docs, /stopads, /ads, /reminders_off, /reminders_on.\n"
+                         "Тарифы и заказ — в мини-приложении. Поддержка:qwertyresgs@tutamail.com."), None
+    if command == "/docs":
+        return chat_id, ("Документы сервиса:\n"
+                         "Политика конфиденциальности: https://telegra.ph/POLITIKA-KONFIDENCIALNOSTI-08-12-99\n"
+                         "Пользовательское соглашение: https://telegra.ph/PUBLICHNAYA-OFERTA-08-12-15\n"
+                         "Поддержка: qwertyresgs@tutamail.com"), None
     return chat_id, "Эта функция пока не перенесена. Используйте /help.", None
 
 
@@ -159,7 +165,7 @@ async def run_bot(settings) -> None:
     if not token or not origin.startswith("https://"):
         logger.warning("Bot disabled: token or public HTTPS origin not configured.")
         return
-    await asyncio.to_thread(call_telegram, token, "setMyCommands", {"commands":[{"command":"start","description":"Начало работы"},{"command":"app","description":"Открыть мини-апп"},{"command":"status","description":"Статус подписки"},{"command":"help","description":"Справка"},{"command":"stopads","description":"Отключить рекламу"},{"command":"ads","description":"Включить рекламу"},{"command":"reminders_off","description":"Выключить напоминания"},{"command":"reminders_on","description":"Включить напоминания"}]})
+    await asyncio.to_thread(call_telegram, token, "setMyCommands", {"commands":[{"command":"start","description":"Начало работы"},{"command":"app","description":"Открыть мини-апп"},{"command":"status","description":"Статус подписки"},{"command":"help","description":"Справка"},{"command":"docs","description":"Документы и поддержка"},{"command":"stopads","description":"Отключить рекламу"},{"command":"ads","description":"Включить рекламу"},{"command":"reminders_off","description":"Выключить напоминания"},{"command":"reminders_on","description":"Включить напоминания"}]})
     await asyncio.to_thread(call_telegram, token, "setChatMenuButton", {"menu_button":{"type":"web_app","text":"Simpsons VPN","web_app":{"url":origin}}})
     offset = 0
     logger.warning("Experimental bot: use exactly one instance per token; real VPN and payments are not connected.")
