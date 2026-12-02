@@ -56,5 +56,42 @@ export function ProfileTab({enabled,onSupport,onInfo,onAdmin}: {enabled:boolean;
  <section className="account-card"><h2>Уведомления</h2><p>{capabilities.expiryReminder ? "Уведомления отправляются в чат бота. Напоминания о подписке и балансе работают только для демо и при включённом боте. Трафик и новости пока не подключены." : "Настройка «Акции и предложения» управляет рекламными сообщениями бота. Остальные параметры пока не подключены."}</p>{settingLabels.map(([key,label])=><label className="account-row" key={key}><span>{label}{!capabilities[key] ? " (пока недоступно)" : ""}</span><input type="checkbox" checked={Boolean(p.notificationSettings[key])} disabled={save.isPending || !capabilities[key]} onChange={e=>save.mutate({notificationSettings:{...p.notificationSettings,[key]:e.target.checked}})}/></label>)}<label className="field-label">За сколько дней напоминать<input type="number" min="1" max="30" disabled={!capabilities.expiryReminder} defaultValue={p.notificationSettings.expiryDays} onBlur={e=>{const n=Number(e.target.value);if(n>=1 && n<=30)save.mutate({notificationSettings:{...p.notificationSettings,expiryDays:n}})}}/></label><label className="field-label">Порог трафика, %<input type="number" min="1" max="100" disabled={!capabilities.trafficWarning} defaultValue={p.notificationSettings.trafficPercent} onBlur={e=>{const n=Number(e.target.value);if(n>=1 && n<=100)save.mutate({notificationSettings:{...p.notificationSettings,trafficPercent:n}})}}/></label>{save.isError && <p className="inline-error">{save.error.message}</p>}{save.isSuccess && <p className="success-text">Сохранено.</p>}</section></>}
  <section className="account-card"><button className="account-link" onClick={onSupport}>Поддержка <span>→</span></button><button className="account-link" onClick={onInfo}>Информация <span>→</span></button>{onAdmin && <button className="account-link" onClick={onAdmin}>Администрирование <span>→</span></button>}</section></section>;
 }
-const info: Record<string,string>={"FAQ":"Подписка и операции в этой версии демонстрационные. Сеть и реальные платежи не подключены.","Правила":"Правила сервиса: выберите тариф, оплатите заказ и получите доступ в указанном порядке.","Конфиденциальность":"Политика конфиденциальности описывает, какие данные собираются и как используются.","Оферта":"Пользовательское соглашение описывает условия предоставления услуг и оплаты.","Статусы":"Состояние сети можно посмотреть в разделе поддержки.","Автоплатежи":"Автоплатежи и сохранение карт не подключены.","Возврат":"Порядок оплаты и возврата описан в пользовательском соглашении.","Контакты":"Свяжитесь с поддержкой по электронной почте — адрес указан ниже."};
-export function InfoTab({onBack,privacyUrl,termsUrl,supportEmail}:{onBack:()=>void;privacyUrl?:string;termsUrl?:string;supportEmail?:string|null}) {const [tab,setTab]=useState("FAQ");return <section className="view-content"><button className="back-link" onClick={onBack}>← Профиль</button><div className="page-heading"><p className="eyebrow">ПОМОЩЬ И ДОКУМЕНТЫ</p><h1>Информация</h1></div><div className="info-tabs">{Object.keys(info).map(k=><button key={k} className={k===tab?"selected":""} onClick={()=>setTab(k)}>{k}</button>)}</div><section className="account-card"><h2>{tab}</h2><p>{info[tab]}</p>{tab==="Конфиденциальность"&&privacyUrl&&<p><a href={privacyUrl} target="_blank" rel="noreferrer">Открыть политику ↗</a></p>}{tab==="Оферта"&&termsUrl&&<p><a href={termsUrl} target="_blank" rel="noreferrer">Открыть соглашение ↗</a></p>}{tab==="Контакты"&&supportEmail&&<p><a href={`mailto:${supportEmail}`}>{supportEmail}</a></p>}</section></section>}
+const info: Record<string,string[]>={
+ "FAQ":[
+  "Simpsons VPN — сервис подписки: вы выбираете тариф, оформляете заказ, оплачиваете его и получаете доступ на срок тарифа.",
+  "Оформление: раздел «Подписка» → «Выбрать» → подтверждение заказа → оплата. Заказ и его статус видны в разделе «Подписка».",
+  "Это демонстрационная версия: реальные платежи и VPN-сеть не подключены, списания идут только с демо-баланса."
+ ],
+ "Правила":[
+  "Подписочные тарифы (30, 60, 90 дней) рассчитаны на одно устройство; тариф «Навсегда» не ограничивает количество устройств.",
+  "Объём трафика — безлимит. Доступные локации: Германия, Нидерланды, Финляндия, Россия.",
+  "Срок действия указан в карточке тарифа. После подтверждения оплаты подписки доступ выдаётся автоматически; тариф «Навсегда» выдаётся вручную после подтверждения оплаты."
+ ],
+ "Конфиденциальность":[
+  "Для работы сервиса используются: Telegram ID, имя и username профиля, история заказов и настройки уведомлений; email — только если вы его указали.",
+  "Данные применяются для авторизации, выдачи доступа и уведомлений о состоянии подписки.",
+  "Полный перечень данных, целей и сроков хранения — в документе по ссылке."
+ ],
+ "Оферта":[
+  "Пользовательское соглашение описывает условия предоставления услуг, оплаты, продления и расторжения, а также ответственность сторон.",
+  "Перед оформлением заказа ознакомьтесь с полным текстом по ссылке."
+ ],
+ "Статусы":[
+  "Заказ: «Ожидает оплаты» — создан, но не оплачен; «Готовим доступ» — оплата подтверждена, выполняется выдача; «Оформлен» — доступ активен.",
+  "«Ожидает ручной обработки» — оплата прошла, заказ обрабатывается администратором (тариф «Навсегда»); «Оплата записана · нужен повтор» — сбой выдачи, доступ можно повторить.",
+  "Подписка: «Активна» — действует до указанной даты; «Истекла» — срок закончился; «Требует внимания» — выдача не завершена: повторите выдачу или обратитесь в поддержку."
+ ],
+ "Автоплатежи":[
+  "Автопродление и сохранение карт не подключены: карты в сервисе не хранятся.",
+  "По окончании срока подписку нужно продлить вручную новым заказом."
+ ],
+ "Возврат":[
+  "В этой версии реальные платежи не принимаются: средства на балансе — это демо, реальных списаний нет.",
+  "Порядок оплаты и возврата при подключённых платежах регулируется пользовательским соглашением; по вопросам возврата напишите в поддержку и укажите номер заказа."
+ ],
+ "Контакты":[
+  "Поддержка по электронной почте — адрес ниже.",
+  "Документы доступны в разделе «Поддержка» главного меню и командой /docs в боте."
+ ]
+};
+export function InfoTab({onBack,privacyUrl,termsUrl,supportEmail}:{onBack:()=>void;privacyUrl?:string;termsUrl?:string;supportEmail?:string|null}) {const [tab,setTab]=useState("FAQ");return <section className="view-content"><button className="back-link" onClick={onBack}>← Профиль</button><div className="page-heading"><p className="eyebrow">ПОМОЩЬ И ДОКУМЕНТЫ</p><h1>Информация</h1></div><div className="info-tabs">{Object.keys(info).map(k=><button key={k} className={k===tab?"selected":""} onClick={()=>setTab(k)}>{k}</button>)}</div><section className="account-card"><h2>{tab}</h2>{info[tab].map((t,i)=><p key={i}>{t}</p>)}{tab==="Конфиденциальность"&&privacyUrl&&<p><a href={privacyUrl} target="_blank" rel="noreferrer">Открыть политику ↗</a></p>}{tab==="Оферта"&&termsUrl&&<p><a href={termsUrl} target="_blank" rel="noreferrer">Открыть соглашение ↗</a></p>}{tab==="Контакты"&&supportEmail&&<p><a href={`mailto:${supportEmail}`}>{supportEmail}</a></p>}</section></section>}

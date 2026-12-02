@@ -110,18 +110,6 @@ function healthLabel(state: string) {
   return "Не настроено";
 }
 
-function orderStateLabel(state?: string) {
-  if (state === "pending") return "Ожидает оплаты";
-  if (state === "cancelled") return "Оплата отменена";
-  if (state === "paid" || state === "provisioning") return "Готовим доступ";
-  if (state === "provisioned") return "Оформлен · демо";
-  if (state === "manual_required") return "Ожидает ручной обработки · демо";
-  if (state === "manual_completed") return "Отмечен обработанным · демо";
-  if (state === "provisioning_failed") return "Оплата записана · нужен повтор";
-  if (state === "refunded") return "Возврат проведён";
-  return "Нет заказа";
-}
-
 function Icon({ name, size = 20 }: { name: "moon" | "home" | "link" | "help" | "arrow" | "shield" | "copy" | "check" | "spark" | "refresh" | "wallet" | "users" | "chat" | "user"; size?: number }) {
   const common = { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true as const };
   switch (name) {
@@ -445,39 +433,20 @@ export default function HomePage() {
         {view === "tab" && activeTab === "info" && <InfoTab onBack={() => goTab("profile")} privacyUrl={configQuery.data?.privacyUrl} termsUrl={configQuery.data?.termsUrl} supportEmail={configQuery.data?.supportEmail} />}
         {view === "tab" && activeTab === "support" && (
           <section className="view-content support-view" aria-labelledby="support-title">
-            <div className="page-heading"><p className="eyebrow">МЫ НА СВЯЗИ</p><h1 id="support-title">Поддержка</h1><p>Подключение собственных серверов ещё не настроено. Состояние сети не проверяется.</p></div>
-            <DemoBanner />
-            <div className="health-list">
-              <HealthRow label="Панель управления" item={subscription?.health.ingress ?? configQuery.data?.health.ingress} />
-              <HealthRow label="VPN-серверы" item={subscription?.health.upstream ?? configQuery.data?.health.upstream} />
-            </div>
-            <section className="support-card">
-              <span className="support-icon"><Icon name="help" size={21} /></span>
-              <div><h2>Если не удаётся подключиться</h2><p>В демо-среде подключение не работает: шлюз не настроен. В реальной конфигурации сначала проверьте статус подписки и обновите профиль в Happ.</p></div>
-              <ol className="troubleshoot-list">
-                <li>Проверьте срок подписки и состояние заказа.</li>
-                <li>Сверьте, что в Happ добавлена актуальная ссылка.</li>
-                <li>При ошибке выдачи повторите операцию ниже.</li>
-              </ol>
-            </section>
-            {subscription?.status === "support_required" && retryOrderId && (
-              <button className="button button-secondary full-width" disabled={!canUseDemo || retryMutation.isPending} onClick={() => retryMutation.mutate(retryOrderId)}>
-                {retryMutation.isPending ? <><span className="spinner" />Повторяем выдачу…</> : "Повторить выдачу доступа"}
-              </button>
-            )}
-            {retryMutation.isError && <p className="inline-error" role="alert">{retryMutation.error.message}</p>}
-            <section className="reference-card">
-              <div className="reference-top"><span>Номер последнего заказа</span><Icon name="link" size={16} /></div>
-              <strong className="reference-code">{meQuery.data?.lastOrder?.reference ?? "Пока нет заказов"}</strong>
-              <p>Состояние заказа: <strong>{orderStateLabel(meQuery.data?.lastOrder?.status)}</strong>. Для обращения достаточно номера и статуса — ссылка подписки и ключи не передаются.</p>
-              {meQuery.data?.lastOrder?.reference && (
-                <button className="button button-quiet full-width" onClick={() => void copyValue(`Simpsons VPN · демо\nЗаказ: ${meQuery.data?.lastOrder?.reference}\nЗаказ: ${orderStateLabel(meQuery.data?.lastOrder?.status)}\nПодписка: ${subscription?.status ?? "неизвестно"}`, "Безопасная сводка скопирована.")}>
-                  <Icon name="copy" size={17} />Скопировать сводку
-                </button>
-              )}
-            </section>
+            <div className="page-heading"><p className="eyebrow">МЫ НА СВЯЗИ</p><h1 id="support-title">Поддержка</h1></div>
+            <section className="account-card"><h2>Связаться с поддержкой</h2>{configQuery.data?.supportTelegramUrl && <p><a href={configQuery.data.supportTelegramUrl} target="_blank" rel="noreferrer">Telegram поддержки ↗</a></p>}{configQuery.data?.supportEmail && <p><a href={`mailto:${configQuery.data.supportEmail}`}>{configQuery.data.supportEmail}</a></p>}{!configQuery.data?.supportTelegramUrl && !configQuery.data?.supportEmail && <p>Контакты поддержки пока не настроены.</p>}<p>В обращении укажите номер заказа из раздела «Подписка». Ссылки подписки и ключи в переписку не отправляйте.</p></section>
             <section className="account-card"><h2>Документы</h2><p><a href={configQuery.data?.privacyUrl} target="_blank" rel="noreferrer">Политика конфиденциальности ↗</a></p><p><a href={configQuery.data?.termsUrl} target="_blank" rel="noreferrer">Пользовательское соглашение ↗</a></p></section>
-            <section className="account-card"><h2>Связаться с поддержкой</h2>{configQuery.data?.supportTelegramUrl && <p><a href={configQuery.data.supportTelegramUrl} target="_blank" rel="noreferrer">Telegram поддержки ↗</a></p>}{configQuery.data?.supportEmail && <p><a href={`mailto:${configQuery.data.supportEmail}`}>{configQuery.data.supportEmail}</a></p>}{!configQuery.data?.supportTelegramUrl && !configQuery.data?.supportEmail && <p>Контакты поддержки пока не настроены.</p>}</section><button className="back-link" onClick={() => goTab("profile")}>← Профиль</button>
+            <section className="account-card happ-help"><h2>Как подключить ключ VPN в Happ</h2>
+              <ol>
+                <li>Скопируйте ссылку подписки — она находится в разделе «Подписка».</li>
+                <li>Откройте приложение Happ (App Store или Google Play).</li>
+                <li>Выберите добавление подписки по ссылке.</li>
+                <li>Вставьте ссылку и сохраните профиль.</li>
+                <li>Выберите нужную локацию (Германия, Нидерланды, Финляндия, Россия) и включите подключение.</li>
+              </ol>
+              <p>Если подключение не устанавливается: проверьте срок подписки, обновите профиль по ссылке заново и при повторяющейся ошибке напишите в поддержку.</p>
+            </section>
+            <button className="back-link" onClick={() => goTab("profile")}>← Профиль</button>
           </section>
         )}
 
