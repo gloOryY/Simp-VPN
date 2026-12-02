@@ -117,11 +117,16 @@ _JS = """
     return true;
   }
   window.addEventListener('load', function(){
-    setTimeout(function(){
+    // The Telegram SDK is loaded asynchronously; poll until initData is
+    // ready (up to ~8s), then authenticate. In the Mini App the user is
+    // already inside Telegram — no manual login step is needed.
+    var tries = 0;
+    var timer = setInterval(function(){
+      tries++;
       var tg = window.Telegram && window.Telegram.WebApp;
-      if(tg && tg.initData){ startAuth(); }
-      else { document.getElementById('sdk-failed').classList.add('show'); }
-    }, 1500);
+      if(tg && tg.initData){ clearInterval(timer); startAuth(); return; }
+      if(tries > 40){ clearInterval(timer); document.getElementById('sdk-failed').classList.add('show'); }
+    }, 200);
   });
   window.retryAuth = function(){ location.reload(); };
 

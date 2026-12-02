@@ -89,24 +89,9 @@ def build_context(request, settings, *, tab="home", view="tab", flash="", sectio
             for key, filter_sql in (("retry_order", " AND status='provisioning_failed'"),):
                 row = db.execute("SELECT id,reference,status FROM demo_orders WHERE user_id=? " + filter_sql + " ORDER BY rowid DESC LIMIT 1", (uid,)).fetchone()
                 retry_order = dict(row) if row else None
-            # plans with discount
+            # discount (may be None)
             discount = active_discount(db, uid, now) if (settings.platega_enabled or settings.rolly_enabled
                                                         or (settings.demo_enabled and (settings.local_insecure or uid in settings.admin_ids))) else None
-            from python_port.orders import PLANS, LIFETIME_CODE, LIFETIME_PRICE
-            inv = db.execute("SELECT available FROM plan_inventory WHERE plan_code=?", (LIFETIME_CODE,)).fetchone()
-            available = inv["available"] if inv else 0
-            plans = [{"code": code, "title": title, "durationDays": days,
-                      "originalPriceKopecks": price,
-                      "priceKopecks": price * (100 - discount["percent"]) // 100 if discount else price,
-                      "description": f"Подписка на {days} дней",
-                      "devices": "1 устройство", "traffic": "Безлимит", "locations": "Германия, Нидерланды, Финляндия, Россия"}
-                     for code, (title, days, price) in PLANS.items()]
-            if available > 0:
-                plans.append({"code": LIFETIME_CODE, "title": "Навсегда", "durationDays": None,
-                              "originalPriceKopecks": LIFETIME_PRICE,
-                              "priceKopecks": LIFETIME_PRICE * (100 - discount["percent"]) // 100 if discount else LIFETIME_PRICE,
-                              "available": available, "description": "Подписка без ограничения по времени",
-                              "devices": "Без ограничений", "traffic": "Безлимит", "locations": "Германия, Нидерланды, Финляндия, Россия"})
             # balance
             bal = db.execute("SELECT coalesce(sum(amount),0) FROM demo_transactions WHERE user_id=?", (uid,)).fetchone()[0]
             tx_rows = db.execute("SELECT description,amount,created_at FROM demo_transactions WHERE user_id=? ORDER BY created_at DESC, rowid DESC LIMIT 100", (uid,)).fetchall()
@@ -142,6 +127,25 @@ def build_context(request, settings, *, tab="home", view="tab", flash="", sectio
                 promos = [{"id": x["code"], "code": x["code"], "percent": x["percent"], "maxUses": x["max_uses"],
                            "usedCount": x["used_count"], "expiresAt": iso(x["expires_at"])} for x in prows]
         can_use_demo = bool(settings.demo_enabled and (settings.local_insecure or uid in settings.admin_ids))
+
+    # Public plan catalog: always built (with the user's discount when known).
+    from python_port.orders import PLANS, LIFETIME_CODE, LIFETIME_PRICE
+    with closing(connect(settings.database_path)) as db:
+        inv = db.execute("SELECT available FROM plan_inventory WHERE plan_code=?", (LIFETIME_CODE,)).fetchone()
+        available = inv["available"] if inv else 0
+        percent = discount["percent"] if discount else 0
+        plans = [{"code": code, "title": title, "durationDays": days,
+                  "originalPriceKopecks": price,
+                  "priceKopecks": price * (100 - percent) // 100,
+                  "description": f"Подписка на {days} дней",
+                  "devices": "1 устройство", "traffic": "Безлимит", "locations": "Германия, Нидерланды, Финляндия, Россия"}
+                 for code, (title, days, price) in PLANS.items()]
+        if available > 0:
+            plans.append({"code": LIFETIME_CODE, "title": "Навсегда", "durationDays": None,
+                          "originalPriceKopecks": LIFETIME_PRICE,
+                          "priceKopecks": LIFETIME_PRICE * (100 - percent) // 100,
+                          "available": available, "description": "Подписка без ограничения по времени",
+                          "devices": "Без ограничений", "traffic": "Безлимит", "locations": "Германия, Нидерланды, Финляндия, Россия"})
 
     # checkout order / result order
     if view in ("checkout", "result"):

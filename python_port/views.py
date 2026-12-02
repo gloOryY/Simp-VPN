@@ -59,6 +59,12 @@ def flash_notice(text: str) -> str:
     return f'<div class="inline-notice" role="status">{esc(text)}</div>'
 
 
+def auth_pending(eyebrow: str, title: str) -> str:
+    return (f'<section class="view-content"><div class="page-heading">'
+            f'<p class="eyebrow">{esc(eyebrow)}</p><h1>{esc(title)}</h1></div>'
+            f'{loading_card("Выполняем вход…")}</section>')
+
+
 # ---------------------------------------------------------------------------
 # Home
 # ---------------------------------------------------------------------------
@@ -104,7 +110,6 @@ def render_home(ctx: dict) -> str:
       {status_pill(status)}
     </div>
     {status_main}
-    <div class="status-card-footer"><span class="demo-live-dot"></span>Оплата — реальная; VPN-сеть подключается отдельно.</div>
   </section>
   <a class="button button-primary button-large" href="/?view=plans"><span>{esc(start_label)}</span>{icon('arrow', 19)}</a>
   {roulette_entry}
@@ -218,7 +223,7 @@ def render_subscription(ctx: dict) -> str:
 def render_balance(ctx: dict) -> str:
     config = ctx["config"]
     if not ctx.get("authed"):
-        return '<section class="view-content"><div class="page-heading"><p class="eyebrow">КОШЕЛЁК</p><h1>Баланс</h1></div>' + flash_notice("Для доступа войдите в приложение.") + '</section>'
+        return auth_pending("КОШЕЛЁК", "Баланс")
     balance = ctx.get("balance") or {}
     profile = ctx.get("profile") or {}
     email = profile.get("email")
@@ -282,7 +287,7 @@ def render_balance(ctx: dict) -> str:
 
 def render_referrals(ctx: dict) -> str:
     if not ctx.get("authed"):
-        return '<section class="view-content"><div class="page-heading"><p class="eyebrow">ПРИГЛАШАЙТЕ ДРУЗЕЙ</p><h1>Реферальная программа</h1></div>' + flash_notice("Для доступа войдите в приложение.") + '</section>'
+        return auth_pending("ПРИГЛАШАЙТЕ ДРУЗЕЙ", "Реферальная программа")
     data = ctx.get("referrals") or {}
     referrals = data.get("referrals", [])
     bot_url = data.get("botUrl")
@@ -344,7 +349,7 @@ _SETTING_LABELS = [
 
 def render_profile(ctx: dict) -> str:
     if not ctx.get("authed"):
-        return '<section class="view-content"><div class="page-heading"><p class="eyebrow">ЛИЧНЫЙ КАБИНЕТ</p><h1>Профиль</h1></div>' + flash_notice("Для доступа войдите в приложение.") + '</section>'
+        return auth_pending("ЛИЧНЫЙ КАБИНЕТ", "Профиль")
     profile = ctx.get("profile") or {}
     settings = profile.get("notificationSettings", {})
     capabilities = ctx.get("notification_capabilities", {})
@@ -540,7 +545,6 @@ def render_plans(ctx: dict) -> str:
 <section class="view-content" aria-labelledby="plans-title">
   <a class="back-link" href="/?view=tab&tab=home"><span aria-hidden="true">←</span> Назад</a>
   <div class="page-heading compact-heading"><p class="eyebrow">ВЫБЕРИТЕ СРОК</p><h1 id="plans-title">Тарифы</h1><p>Точная длительность. Цена загружается из каталога сервера.</p></div>
-  <div class="demo-note"><span class="note-icon">{icon('spark', 16)}</span><span>Оплата — реальная через провайдер; VPN-сеть подключается отдельно, подписки выдаются после оплаты.</span></div>
   {discount_line}
   <div class="plan-list">{''.join(cards)}</div>
   <p class="plan-footnote">Дневные тарифы считаются по 24 часа. «Навсегда» — заказ с ручной обработкой после оплаты.</p>
