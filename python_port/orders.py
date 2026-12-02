@@ -127,7 +127,7 @@ def register_orders(app, settings, current_user):
         return settings.demo_enabled and (settings.local_insecure or user["telegram_id"] in settings.admin_ids)
 
     def authorize(request):
-        if settings.platega_enabled:
+        if settings.platega_enabled or settings.rolly_enabled:
             user = current_user(request)
             if not user: return None, error(401,"authentication_required","Необходимо войти.")
             return user, None

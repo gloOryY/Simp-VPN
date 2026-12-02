@@ -15,9 +15,14 @@ from python_port.features import DEFAULT_SETTINGS, transaction
 logger = logging.getLogger("h1-delivery")
 
 
+def notifications_enabled(settings) -> bool:
+    """Bot notifications run in production payment mode and in explicit demo mode."""
+    return bool(settings.demo_enabled or settings.platega_enabled or settings.rolly_enabled)
+
+
 def enqueue_expiry_reminders(settings, now: int | None = None) -> int:
-    """Queue at most one reminder per demo entitlement expiry, within its window."""
-    if not settings.demo_enabled:
+    """Queue at most one reminder per entitlement expiry, within its window."""
+    if not notifications_enabled(settings):
         return 0
     now = int(time.time()) if now is None else now
     inserted = 0
@@ -30,7 +35,9 @@ def enqueue_expiry_reminders(settings, now: int | None = None) -> int:
             WHERE d.delivery_key='expiry:' || e.user_id || ':' || e.expires_at)""", (now, now + 30 * 86400)).fetchall()
         for row in rows:
             uid = row['user_id']
-            if not settings.local_insecure and uid not in settings.admin_ids:
+            # Demo mode restricts remote reminders to configured admins; in
+            # production payment mode every subscribed user is notified.
+            if settings.demo_enabled and not settings.local_insecure and uid not in settings.admin_ids:
                 continue
             try:
                 prefs = json.loads(row['settings']) if row['settings'] else DEFAULT_SETTINGS
@@ -60,8 +67,9 @@ def process_one(settings, sender=call_telegram, now: int | None = None) -> bool:
         except (ValueError, TypeError):
             prefs = {"promos": False, "expiryReminder": False}
         skip = not chat or bool(chat["blocked"])
-        # Do not deliver queued demo events to a user whose admin access was removed.
-        if item["kind"] in ("provisioning", "roulette", "expiry", "low_balance") and not settings.local_insecure:
+        # In demo mode, remote event deliveries go only to configured admins; in
+        # production payment mode the notification targets the real user.
+        if item["kind"] in ("provisioning", "roulette", "expiry", "low_balance") and settings.demo_enabled and not settings.local_insecure:
             skip = skip or item["telegram_id"] not in settings.admin_ids
         payload = None
         if not skip and item["kind"] == "broadcast":
@@ -73,20 +81,20 @@ def process_one(settings, sender=call_telegram, now: int | None = None) -> bool:
             payload = {"chat_id":item["telegram_id"],"from_chat_id":broadcast["source_chat"],"message_id":broadcast["source_message"]}
             method = "copyMessage"
         elif not skip and item["kind"] == "provisioning":
-            skip = not settings.demo_enabled
+            skip = not notifications_enabled(settings)
             failed = item["delivery_key"].endswith(":provisioning_failed")
             text = "Заказ обработан с ошибкой. Откройте приложение для повтора." if failed else "Заказ обработан."
             payload = {"chat_id":item["telegram_id"],"text":text,"reply_markup":{"inline_keyboard":[[{"text":"Открыть мини-апп","web_app":{"url":settings.public_origin}}]]}}
             method = "sendMessage"
         elif not skip and item["kind"] == "roulette":
             latest = db.execute("SELECT id FROM demo_spins WHERE user_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1", (item["telegram_id"],)).fetchone()
-            skip = not settings.demo_enabled or not settings.roulette_enabled or not chat["reminders_enabled"] or not latest or latest["id"] != item["spin_id"]
+            skip = not notifications_enabled(settings) or not settings.roulette_enabled or not chat["reminders_enabled"] or not latest or latest["id"] != item["spin_id"]
             payload = {"chat_id":item["telegram_id"],"text":"🎰 Доступна бесплатная прокрутка рулетки! Откройте мини-апп.","reply_markup":{"inline_keyboard":[[{"text":"Открыть мини-апп","web_app":{"url":settings.public_origin}}]]}}
             method = "sendMessage"
         elif not skip and item["kind"] == "manual_lifetime":
             order = db.execute("""SELECT o.reference,o.user_id,o.status,u.display_name,u.username FROM demo_orders o
               LEFT JOIN users u ON u.telegram_id=o.user_id WHERE o.id=? AND o.plan_code='lifetime'""", (item['spin_id'],)).fetchone()
-            skip = (not settings.demo_enabled or item['telegram_id'] not in settings.fulfillment_targets
+            skip = (not notifications_enabled(settings) or item['telegram_id'] not in settings.fulfillment_targets
                     or not order or order['status'] != 'manual_required')
             if not skip:
                 buyer = order['user_id']
@@ -103,7 +111,7 @@ def process_one(settings, sender=call_telegram, now: int | None = None) -> bool:
             ent = db.execute("SELECT expires_at,status FROM demo_entitlements WHERE user_id=?", (item["telegram_id"],)).fetchone()
             days = prefs.get('expiryDays', 3)
             expected = f"expiry:{item['telegram_id']}:{ent['expires_at']}" if ent else ''
-            skip = (not settings.demo_enabled or prefs.get('expiryReminder', True) is not True
+            skip = (not notifications_enabled(settings) or prefs.get('expiryReminder', True) is not True
                     or type(days) is not int or not 1 <= days <= 30 or not ent
                     or ent['status'] != 'active' or ent['expires_at'] <= now
                     or ent['expires_at'] - now > days * 86400 or item['delivery_key'] != expected)
@@ -114,7 +122,7 @@ def process_one(settings, sender=call_telegram, now: int | None = None) -> bool:
             # Warn only if a purchase leaves less than the least expensive demo plan.
             from python_port.orders import PLANS
             minimum = min(plan[2] for plan in PLANS.values())
-            skip = not settings.demo_enabled or prefs.get('lowBalance', False) is not True or balance >= minimum
+            skip = not notifications_enabled(settings) or prefs.get('lowBalance', False) is not True or balance >= minimum
             payload = {"chat_id":item["telegram_id"],"text":"Баланса меньше стоимости самого дешёвого тарифа. Пополните баланс в мини-приложении."}
             method = "sendMessage"
         elif not skip:

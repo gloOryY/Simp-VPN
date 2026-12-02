@@ -49,7 +49,7 @@ class PlategaRoutesTests(unittest.TestCase):
 
     def test_config_exposes_limits_and_documents(self):
         config = self.client.get("/api/config").json()
-        self.assertTrue(config["plategaEnabled"])
+        self.assertTrue(config["paymentEnabled"])
         self.assertEqual(config["topupMinKopecks"], TOPUP_MIN_KOPECKS)
         self.assertEqual(config["topupMaxKopecks"], TOPUP_MAX_KOPECKS)
         self.assertEqual(config["privacyUrl"], "/docs/privacy")
@@ -152,13 +152,14 @@ class PlategaRoutesTests(unittest.TestCase):
         settings = make_settings(self.root, platega_enabled=False, local_insecure=True, demo_enabled=True)
         client = TestClient(create_app(settings), base_url=ORIGIN)
         try:
-            self.assertEqual(client.post(WEBHOOK_PATH, json={"id": "x", "status": "CONFIRMED"}).status_code, 404)
+            # The webhook path is whitelisted in the security middleware but no
+            # route is registered when Platega is off, so it fails closed.
+            self.assertEqual(client.post(WEBHOOK_PATH, json={"id": "x", "status": "CONFIRMED"}).status_code, 503)
             client.post("/api/auth/telegram", json={"initData": init_data(4242)}, headers={"Origin": ORIGIN})
             response = client.post("/api/balance/topup", json={
                 "provider": "platega", "amountKopecks": 10_000},
                 headers={"Origin": ORIGIN, "Idempotency-Key": "topup-key-0000005"})
-            # Without the provider the same request falls back to the demo
-            # top-up ledger (demo path remains the default).
+            # Without a provider the request falls back to the demo top-up ledger.
             self.assertEqual(response.status_code, 200)
             self.assertTrue(response.json()["demo"])
         finally:

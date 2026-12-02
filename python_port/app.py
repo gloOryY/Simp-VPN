@@ -58,6 +58,10 @@ class Settings:
     platega_merchant_id: str = ""
     platega_secret: str = ""
     platega_base_url: str = "https://app.platega.io"
+    rolly_enabled: bool = False
+    rolly_api_key: str = ""
+    rolly_signing_secret: str = ""
+    rolly_base_url: str = "https://rollypay.io"
     review_code: str = "PlaVER"
 
     def validate(self) -> None:
@@ -80,9 +84,14 @@ class Settings:
             raise ValueError("database must not be inside the public static directory")
         if self.platega_enabled and (not self.platega_merchant_id or not self.platega_secret):
             raise ValueError("PLATEGA_ENABLED=true requires PLATEGA_MERCHANT_ID and PLATEGA_SECRET")
+        if self.rolly_enabled and (not self.rolly_api_key or not self.rolly_signing_secret):
+            raise ValueError("ROLLYPAY_ENABLED=true requires ROLLYPAY_API_KEY and ROLLYPAY_SIGNING_SECRET")
         parts = urlsplit(self.platega_base_url)
         if parts.scheme not in ("http", "https") or not parts.hostname:
             raise ValueError("PLATEGA_BASE_URL must be an absolute HTTP(S) URL")
+        parts = urlsplit(self.rolly_base_url)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ValueError("ROLLYPAY_BASE_URL must be an absolute HTTP(S) URL")
 
     @property
     def fulfillment_targets(self) -> frozenset[str]:
@@ -278,8 +287,9 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.middleware("http")
     async def security(request: Request, call_next):
-        # Platega callbacks are server-to-server: they carry no browser Origin.
-        if (request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path != "/api/platega/webhook"
+        # Provider callbacks are server-to-server: they carry no browser Origin.
+        webhook_paths = ("/api/platega/webhook", "/api/rolly/webhook")
+        if (request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path not in webhook_paths
                 and request.headers.get("origin") != settings.public_origin):
             return error(403, "origin_forbidden", "Недопустимый источник запроса.")
         response = await call_next(request)
@@ -298,20 +308,31 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.get("/api/config")
     async def config(request: Request):
-        user = current_user(request)
-        demo_allowed = settings.demo_enabled and (settings.local_insecure or bool(user and user["telegram_id"] in settings.admin_ids))
         from python_port.platega import TOPUP_MAX_KOPECKS, TOPUP_MIN_KOPECKS
-        return {"product": "Simpsons VPN", "environment": "production", "demoAuthEnabled": settings.demo_enabled and settings.local_insecure,
-                "demoPaymentsEnabled": demo_allowed, "telegramAuthEnabled": bool(settings.bot_token),
+        # Payment availability: Platega is the default provider; Rolly Pay is
+        # the fallback when Platega is not configured. The user never sees which
+        # service is used — the UI only shows a single "Оплатить" button.
+        payment_enabled = bool(settings.platega_enabled or settings.rolly_enabled)
+        # Local demo auth is a development-only login path.
+        demo_auth = bool(settings.demo_enabled and settings.local_insecure)
+        return {"product": "Simpsons VPN", "environment": "production",
+                "telegramAuthEnabled": bool(settings.bot_token),
                 "miniAppUrl": settings.public_origin if settings.bot_token else None,
                 "liveConnectivity": False, "supportTelegramUrl": None,
                 "supportEmail": settings.support_email or None,
                 "privacyUrl": PRIVACY_URL, "termsUrl": TERMS_URL,
-                "plategaEnabled": settings.platega_enabled,
+                "paymentEnabled": payment_enabled,
+                # Backwards-compatible flags for the pre-built frontend bundle.
+                # In production these resolve to the real-payment state: the
+                # platega branch drives the single "Оплатить" flow, and the demo
+                # flags stay false so no demo copy is shown to users.
+                "demoAuthEnabled": demo_auth,
+                "demoPaymentsEnabled": demo_auth,
+                "plategaEnabled": payment_enabled,
+                "demoScenariosEnabled": bool(settings.demo_enabled),
                 "topupMinKopecks": TOPUP_MIN_KOPECKS, "topupMaxKopecks": TOPUP_MAX_KOPECKS,
                 "reviewCode": settings.review_code or None,
                 "rouletteEnabled": settings.roulette_enabled,
-                "demoScenariosEnabled": settings.demo_scenarios,
                 "health": HEALTH}
 
     @app.get("/docs/terms")
@@ -333,7 +354,10 @@ def create_app(settings: Settings) -> FastAPI:
     async def plans(request: Request):
         discount = None
         user = current_user(request)
-        if user and settings.demo_enabled and (settings.local_insecure or user["telegram_id"] in settings.admin_ids):
+        # Discounts apply in production payment mode (any authenticated user) and
+        # in the explicit local demo mode.
+        if user and (settings.platega_enabled or settings.rolly_enabled
+                     or (settings.demo_enabled and (settings.local_insecure or user["telegram_id"] in settings.admin_ids))):
             from python_port.features import active_discount
             with closing(connect(settings.database_path)) as conn:
                 discount = active_discount(conn, user["telegram_id"], int(time.time()))
@@ -406,9 +430,13 @@ def create_app(settings: Settings) -> FastAPI:
                 conn.execute("INSERT INTO sessions(token_hash,telegram_id,expires_at) VALUES(?,?,?)", (digest, telegram_id, now + SESSION_SECONDS))
         except sqlite3.Error:
             return error(503, "session_unavailable", "Не удалось создать сессию.")
-        response = JSONResponse({"user": {"displayName": display_name}, "demo": False})
+        response = JSONResponse({"user": {"displayName": display_name}})
+        # SameSite=None is required for the web-Telegram iframe: the Mini App
+        # runs in a third-party context on web.telegram.org, and a Lax cookie
+        # is blocked there, leaving every later request without a session.
         response.set_cookie(COOKIE, raw, max_age=SESSION_SECONDS, httponly=True,
-                            secure=not settings.local_insecure, samesite="lax", path="/")
+                            secure=not settings.local_insecure,
+                            samesite="none" if not settings.local_insecure else "lax", path="/")
         return response
 
     @app.get("/api/me")
@@ -416,19 +444,15 @@ def create_app(settings: Settings) -> FastAPI:
         user = current_user(request)
         if not user:
             return error(401, "unauthorized", "Необходимо войти через Telegram.")
-        result = {"user": {"displayName": user["display_name"]},
-                  "subscription": {"status": "none", "plan": None, "startsAt": None, "expiresAt": None,
-                                   "profileUrl": None, "credentialState": None, "health": HEALTH, "demo": True},
-                  "lastOrder": None, "retryOrder": None}
-        if ((settings.demo_enabled and (settings.local_insecure or user["telegram_id"] in settings.admin_ids))
-                or settings.platega_enabled):
-            from python_port.features import transaction
-            from python_port.orders import snapshot
-            with transaction(settings.database_path) as db:
-                result["subscription"] = snapshot(db,user["telegram_id"],settings.public_origin,int(time.time()))
-                for key, filter_sql in (("lastOrder", ""), ("retryOrder", " AND status='provisioning_failed'")):
-                    row = db.execute("SELECT id,reference,status FROM demo_orders WHERE user_id=?" + filter_sql + " ORDER BY rowid DESC LIMIT 1", (user["telegram_id"],)).fetchone()
-                    result[key] = dict(row) if row else None
+        from python_port.features import transaction
+        from python_port.orders import snapshot
+        with transaction(settings.database_path) as db:
+            result = {"user": {"displayName": user["display_name"]},
+                      "subscription": snapshot(db, user["telegram_id"], settings.public_origin, int(time.time())),
+                      "lastOrder": None, "retryOrder": None}
+            for key, filter_sql in (("lastOrder", ""), ("retryOrder", " AND status='provisioning_failed'")):
+                row = db.execute("SELECT id,reference,status FROM demo_orders WHERE user_id=? " + filter_sql + " ORDER BY rowid DESC LIMIT 1", (user["telegram_id"],)).fetchone()
+                result[key] = dict(row) if row else None
         return result
 
     @app.get("/api/admin/access")
@@ -442,8 +466,16 @@ def create_app(settings: Settings) -> FastAPI:
     from python_port.orders import register_orders
     register_features(app, settings, current_user)
     register_orders(app, settings, current_user)
+    # Real payments: Platega is the default provider; if it is not configured the
+    # RollyPay fallback handles checkout, status polls and callbacks. Only the
+    # active provider registers the /api/orders/{id}/pay and
+    # /api/payments/{id} routes so the endpoints never conflict.
     from python_port.platega import register_platega
-    register_platega(app, settings, current_user)
+    from python_port.rolly import register_rolly
+    if settings.platega_enabled:
+        register_platega(app, settings, current_user)
+    elif settings.rolly_enabled:
+        register_rolly(app, settings, current_user)
 
     @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
     async def unavailable(path: str):
@@ -451,9 +483,12 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.get("/sub/{token}")
     async def subscription(token: str):
-        if not settings.demo_enabled:
-            return PlainTextResponse("# Профиль подписки недоступен.\n", status_code=503, headers={"Cache-Control": "no-store"})
         from python_port.orders import public_profile
+        # The subscription profile page is a real product page: available in
+        # production payment mode or the explicit demo mode, and fail-closed
+        # when the app is not configured at all.
+        if not (settings.demo_enabled or settings.platega_enabled or settings.rolly_enabled):
+            return error(503, "not_implemented", "Функция ещё не перенесена на Python.")
         with closing(connect(settings.database_path)) as db:
             return public_profile(db,token,int(time.time()))
 

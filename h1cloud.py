@@ -40,6 +40,11 @@ def main() -> None:
         platega_secret=os.environ.get("PLATEGA_SECRET", "").strip(),
         platega_base_url=os.environ.get("PLATEGA_BASE_URL", "https://app.platega.io").strip() or "https://app.platega.io",
         review_code=os.environ.get("PLATEGA_REVIEW_CODE", "PlaVER").strip(),
+        # RollyPay is the fallback provider used automatically when Platega is off.
+        rolly_enabled=os.environ.get("ROLLYPAY_ENABLED") == "true",
+        rolly_api_key=os.environ.get("ROLLYPAY_API_KEY", "").strip(),
+        rolly_signing_secret=os.environ.get("ROLLYPAY_SIGNING_SECRET", "").strip(),
+        rolly_base_url=os.environ.get("ROLLYPAY_BASE_URL", "https://rollypay.io").strip() or "https://rollypay.io",
     )
     port = int(os.environ.get("PORT", "8000"))
     if not 1 <= port <= 65535:

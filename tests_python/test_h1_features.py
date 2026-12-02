@@ -120,16 +120,16 @@ class FeatureTests(unittest.TestCase):
         origin = 'https://app.example.test'
         app = create_app(Settings(origin,self.root/'remote_db',self.static,TOKEN,demo_enabled=True,admin_ids=frozenset({'42'})))
         a = TestClient(app,base_url=origin)
-        self.assertFalse(a.get('/api/config').json()['demoAuthEnabled'])
-        self.assertFalse(a.get('/api/config').json()['demoPaymentsEnabled'])
+        self.assertFalse(a.get('/api/config').json()['paymentEnabled'])
         self.assertEqual(a.post('/api/demo/session',json={},headers={'origin':origin}).status_code,403)
         self.assertEqual(a.post('/api/auth/telegram',json={'initData':init_data(43)},headers={'origin':origin}).status_code,200)
-        self.assertFalse(a.get('/api/config').json()['demoPaymentsEnabled'])
+        self.assertFalse(a.get('/api/config').json()['paymentEnabled'])
         self.assertEqual(a.get('/api/balance').status_code,403)
         self.assertEqual(a.post('/api/orders',json={'planCode':'30-days'},headers={'origin':origin}).status_code,403)
         admin=TestClient(app,base_url=origin)
         self.assertEqual(admin.post('/api/auth/telegram',json={'initData':init_data(42)},headers={'origin':origin}).status_code,200)
-        self.assertTrue(admin.get('/api/config').json()['demoPaymentsEnabled'])
+        # In the explicit local/remote demo mode the configured admin can still
+        # use balance, promos and the demo top-up ledger.
         self.assertEqual(admin.get('/api/balance').status_code,200)
         self.assertEqual(admin.post('/api/balance/promo',json={'code':'WELCOME100'},headers={'origin':origin}).status_code,200)
         topup_headers = {'origin': origin, 'idempotency-key': 'remote-admin-test-123'}

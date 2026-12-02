@@ -71,8 +71,18 @@ def register_features(app, settings, current_user):
     def demo_error():
         return error(403, "demo_disabled", "Функция недоступна: требуется локальный режим или права администратора.")
 
+    def payments_enabled():
+        # Production payment mode: Platega is the default, RollyPay is the
+        # fallback. When either provider is configured, every authenticated
+        # user can use the full balance/order functionality.
+        return settings.platega_enabled or settings.rolly_enabled
+
     def demo_access(user):
         return settings.demo_enabled and (settings.local_insecure or user["telegram_id"] in settings.admin_ids)
+
+    def allowed(user):
+        # Production payment mode, or the explicit local demo mode.
+        return payments_enabled() or demo_access(user)
 
     @app.post("/api/demo/session")
     async def demo_session(request: Request):
@@ -131,10 +141,9 @@ def register_features(app, settings, current_user):
 
     @app.get("/api/balance")
     async def balance(request: Request):
-        if not (settings.demo_enabled or settings.platega_enabled): return demo_error()
         user, denied = user_or_error(request)
         if denied: return denied
-        if not (demo_access(user) or settings.platega_enabled): return demo_error()
+        if not allowed(user): return demo_error()
         with closing(connect(settings.database_path)) as db:
             amount = db.execute("SELECT coalesce(sum(amount),0) FROM demo_transactions WHERE user_id=?", (user["telegram_id"],)).fetchone()[0]
             rows = db.execute("SELECT * FROM demo_transactions WHERE user_id=? ORDER BY created_at DESC, rowid DESC LIMIT 100", (user["telegram_id"],)).fetchall()
@@ -142,19 +151,22 @@ def register_features(app, settings, current_user):
 
     @app.post("/api/balance/topup")
     async def topup(request: Request):
-        if not (settings.demo_enabled or settings.platega_enabled): return demo_error()
         user, denied = user_or_error(request)
         if denied: return denied
         body = await limited_json(request)
         key = request.headers.get("idempotency-key", "")
         if not re.fullmatch(r"[A-Za-z0-9_-]{16,80}", key):
             return error(400, "invalid_idempotency_key", "Некорректный ключ запроса.")
-        provider = body.get("provider") if isinstance(body, dict) else None
-        if provider == "platega" and settings.platega_enabled:
-            # Real checkout: available to every authenticated user, no demo gate.
-            from python_port.platega import start_topup_payment
-            return start_topup_payment(settings, user["telegram_id"],
-                                       body.get("amountKopecks") if isinstance(body, dict) else None, key)
+        # Real checkout when a payment provider is configured: Platega by
+        # default, RollyPay as the fallback. The user never sees which
+        # provider is serving the payment — just the «Pay» button.
+        if payments_enabled():
+            amount = body.get("amountKopecks") if isinstance(body, dict) else None
+            if settings.platega_enabled:
+                from python_port.platega import start_topup_payment
+                return start_topup_payment(settings, user["telegram_id"], amount, key)
+            from python_port.rolly import start_topup_payment
+            return start_topup_payment(settings, user["telegram_id"], amount, key)
         if not demo_access(user): return demo_error()
         if not body or type(body.get("amountKopecks")) is not int or not 10000 <= body["amountKopecks"] <= 1000000 or body.get("provider") not in ("platega", "rolly"):
             return error(400, "invalid_topup", "Сумма пополнения — от 100 до 10 000 ₽: лимит провайдера на одну операцию.")
@@ -164,14 +176,14 @@ def register_features(app, settings, current_user):
             if old:
                 if old["amount"] != body["amountKopecks"] or old["provider"] != body["provider"]:
                     return error(409, "idempotency_conflict", "Ключ уже использован с другими параметрами.")
-                return {"duplicate": True, "demo": True, "reference": ref}
+                return {"duplicate": True, "demo": settings.demo_enabled, "reference": ref}
             now = int(time.time())
             tx_id = uuid.uuid4().hex
             db.execute("INSERT INTO demo_transactions VALUES(?,?,?,?,?,?,?)", (tx_id, user["telegram_id"], body["amountKopecks"], "Пополнение баланса", ref, body["provider"], now))
             referral = db.execute("SELECT referrer FROM referrals WHERE invitee=?", (user["telegram_id"],)).fetchone()
             if referral:
                 db.execute("INSERT INTO demo_transactions VALUES(?,?,?,?,?,?,?)", (uuid.uuid4().hex,referral["referrer"],body["amountKopecks"]//4,"Реферальное начисление",f"commission:{tx_id}","demo",now))
-        return {"duplicate": False, "demo": True, "reference": ref}
+        return {"duplicate": False, "demo": settings.demo_enabled, "reference": ref}
 
     @app.get("/api/referrals")
     async def referrals(request: Request):
@@ -184,7 +196,7 @@ def register_features(app, settings, current_user):
             if not row: raise RuntimeError("referral_code_unavailable")
             code = row["code"]
             invited = db.execute("SELECT u.telegram_id,u.display_name,r.created_at FROM referrals r JOIN users u ON u.telegram_id=r.invitee WHERE r.referrer=? ORDER BY r.created_at DESC", (uid,)).fetchall()
-            total = db.execute("SELECT coalesce(sum(amount),0) FROM demo_transactions WHERE user_id=? AND reference LIKE 'commission:%'", (uid,)).fetchone()[0] if demo_access(user) else 0
+            total = db.execute("SELECT coalesce(sum(amount),0) FROM demo_transactions WHERE user_id=? AND reference LIKE 'commission:%'", (uid,)).fetchone()[0] if allowed(user) else 0
             application = db.execute("SELECT status FROM partner_applications WHERE user_id=?", (uid,)).fetchone()
         bot = settings.bot_username
         bot_url = f"https://t.me/{bot}?start=ref{code}" if re.fullmatch(r"[A-Za-z0-9_]{5,32}", bot) else None
@@ -213,7 +225,7 @@ def register_features(app, settings, current_user):
         user, denied = user_or_error(request)
         if denied: return denied
         if not admin(user): return error(403, "admin_required", "Доступ запрещён.")
-        if not settings.demo_enabled: return demo_error()
+        if not allowed(user): return demo_error()
         with closing(connect(settings.database_path)) as db:
             rows = db.execute("SELECT * FROM demo_promo_codes ORDER BY created_at DESC,rowid DESC LIMIT 200").fetchall()
         return {"promos": [{"id": x["code"], "code": x["code"], "percent": x["percent"], "maxUses": x["max_uses"], "usedCount": x["used_count"], "expiresAt": iso(x["expires_at"])} for x in rows], "demo": True}
@@ -223,7 +235,7 @@ def register_features(app, settings, current_user):
         user, denied = user_or_error(request)
         if denied: return denied
         if not admin(user): return error(403, "admin_required", "Доступ запрещён.")
-        if not settings.demo_enabled: return demo_error()
+        if not allowed(user): return demo_error()
         body = await limited_json(request)
         if not body: return error(400, "invalid_promo", "Некорректные данные.")
         code = body.get("code")
@@ -240,14 +252,13 @@ def register_features(app, settings, current_user):
                 db.execute("INSERT INTO audit_events VALUES(?,?,?,?,?)", (uuid.uuid4().hex,user["telegram_id"],"demo_promo_created",code,now))
         except sqlite3.IntegrityError:
             return error(409, "promo_exists", "Промокод уже существует.")
-        return JSONResponse({"promo": {"id":code,"code":code,"percent":percent,"maxUses":uses,"usedCount":0,"expiresAt":iso(now+hours*3600)}, "demo":True}, status_code=201)
+        return JSONResponse({"promo": {"id":code,"code":code,"percent":percent,"maxUses":uses,"usedCount":0,"expiresAt":iso(now+hours*3600)}, "demo":settings.demo_enabled}, status_code=201)
 
     @app.post("/api/balance/promo")
     async def redeem_promo(request: Request):
-        if not settings.demo_enabled: return demo_error()
         user, denied = user_or_error(request)
         if denied: return denied
-        if not demo_access(user): return demo_error()
+        if not allowed(user): return demo_error()
         body = await limited_json(request)
         raw_code = body.get("code") if body else None
         code = raw_code.strip().upper() if isinstance(raw_code, str) else ""
@@ -258,7 +269,7 @@ def register_features(app, settings, current_user):
                 inserted = db.execute("INSERT OR IGNORE INTO demo_welcome_redemptions VALUES(?,?)", (uid, now)).rowcount
                 if not inserted: return error(409, "promo_unavailable", "Промокод уже использован.")
                 db.execute("INSERT INTO demo_transactions VALUES(?,?,?,?,?,?,?)", (uuid.uuid4().hex,uid,10000,"Промокод WELCOME100",f"welcome:{uid}","demo",now))
-                return {"ok": True, "demo": True}
+                return {"ok": True, "demo": settings.demo_enabled}
             promo = db.execute("SELECT * FROM demo_promo_codes WHERE code=?", (code,)).fetchone()
             if not promo or promo["expires_at"] <= now or promo["used_count"] >= promo["max_uses"]:
                 return error(409, "promo_unavailable", "Промокод недействителен или закончился.")
@@ -266,25 +277,23 @@ def register_features(app, settings, current_user):
             if not inserted: return error(409, "promo_unavailable", "Промокод уже использован.")
             db.execute("UPDATE demo_promo_codes SET used_count=used_count+1 WHERE code=?", (code,))
             db.execute("INSERT INTO audit_events VALUES(?,?,?,?,?)", (uuid.uuid4().hex,uid,"demo_promo_redeemed",code,now))
-            return {"ok":True,"kind":"discount","discount":{"percent":promo["percent"],"expiresAt":iso(promo["expires_at"])},"demo":True}
+            return {"ok":True,"kind":"discount","discount":{"percent":promo["percent"],"expiresAt":iso(promo["expires_at"])},"demo":settings.demo_enabled}
 
     @app.get("/api/roulette")
     async def roulette_get(request: Request):
-        if not settings.demo_enabled: return demo_error()
         if not settings.roulette_enabled: return error(404, "not_found", "Маршрут не найден.")
         user, denied = user_or_error(request)
         if denied: return denied
-        if not demo_access(user): return demo_error()
+        if not allowed(user): return demo_error()
         with closing(connect(settings.database_path)) as db:
             return spin_status(db,user["telegram_id"],int(time.time()))
 
     @app.post("/api/roulette")
     async def roulette_post(request: Request):
-        if not settings.demo_enabled: return demo_error()
         if not settings.roulette_enabled: return error(404, "not_found", "Маршрут не найден.")
         user, denied = user_or_error(request)
         if denied: return denied
-        if not demo_access(user): return demo_error()
+        if not allowed(user): return demo_error()
         uid, now = user["telegram_id"], int(time.time())
         with transaction(settings.database_path) as db:
             last = db.execute("SELECT created_at FROM demo_spins WHERE user_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1", (uid,)).fetchone()
