@@ -83,7 +83,7 @@ The customer may use **Сменить ссылку** after confirmation. The old
 ## Production promotion checklist (not implemented here)
 
 - Configure a Telegram bot and validate signed `initData` server-side, including `auth_date` age, replay controls, and ownership. Keep demo auth disabled.
-- Implement Platega and/or Rolly Pay checkout and authenticated provider callbacks. Verify owner, amount, RUB currency, and unique provider charge IDs; credit balance transactionally and add reconciliation/refund tooling. Never enable demo top-ups in production.
+- Platega checkout is implemented: create transactions via `POST /v2/transaction/process` (mandatory `metadata.user_email`, Telegram-shop fallback `{telegram_id}@telegram.org`), consume provider callbacks at `/api/platega/webhook` (header verification, idempotent, respond `200` within 30 s), and credit balance/orders only after re-reading `GET /transaction/{id}` and verifying `paymentDetails.amount`. Poll `GET /api/payments/{transactionId}` as a callback fallback. Provider per-transaction cap is 10 000 ₽. Rolly Pay remains a simulator. Never enable demo top-ups in production alongside real payments; set `PLATEGA_ENABLED=true` with merchant credentials only after the provider review (documents, support contact, pricing, review code «PlaVER»).
 - Select a control panel and verify the owned H1Cloud nodes; see H1CLOUD_SETUP.md.
 - Integrate one documented management API; verify idempotent ensure/revoke, per-customer separation, existing-connection behavior, teardown/grace period, and no-refresh expiry revocation.
 - Validate the generated subscription format against a pinned Happ version and fixtures on a real client before advertising import support.

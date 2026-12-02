@@ -21,7 +21,7 @@ def message(uid, text=None, message_id=1, **extra):
 class MessagingTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory(); root=Path(self.tmp.name); static=root/'static'; static.mkdir(); (static/'index.html').write_text('ok')
-        self.settings=Settings(ORIGIN,root/'db',static,TOKEN,local_insecure=True,demo_enabled=True,admin_ids=frozenset({'42'}))
+        self.settings=Settings(ORIGIN,root/'db',static,TOKEN,local_insecure=True,demo_enabled=True,admin_ids=frozenset({'42'}),roulette_enabled=True)
         self.app=create_app(self.settings); self.client=TestClient(self.app,base_url=ORIGIN); self.h={'origin':ORIGIN}
 
     def tearDown(self): self.client.close();self.tmp.cleanup()
@@ -69,7 +69,7 @@ class MessagingTests(unittest.TestCase):
         sent=[]
         self.assertTrue(process_one(self.settings,sender=lambda _,m,p:(sent.append(p) or {'ok':True}),now=2000000000))
         self.assertEqual(len(sent),1)
-        self.assertIn('Реальный VPN не подключён',sent[0]['text'])
+        self.assertIn('Заказ обработан',sent[0]['text'])
         self.assertFalse(process_one(self.settings,sender=lambda *_:{'ok':True},now=2000000000))
 
     def test_expiry_reminders_respect_window_changes_and_renewal(self):
@@ -99,7 +99,7 @@ class MessagingTests(unittest.TestCase):
             db.execute("delete from bot_deliveries where kind='provisioning'"); db.commit()
         self.assertEqual(enqueue_expiry_reminders(self.settings,new_expiry-3*86400),1)
         self.assertTrue(process_one(self.settings,sender=lambda _,m,p:(sent.append(p) or {'ok':True}),now=new_expiry-3*86400))
-        self.assertEqual(len(sent),1); self.assertIn('Демо-подписка',sent[0]['text'])
+        self.assertEqual(len(sent),1); self.assertIn('Подписка скоро закончится',sent[0]['text'])
 
     def test_expiry_reminder_skipped_when_renewed_before_send(self):
         self.client.post('/api/auth/telegram',json={'initData':init_data(43)},headers=self.h)
@@ -125,7 +125,7 @@ class MessagingTests(unittest.TestCase):
         profile=self.client.get('/api/profile').json(); self.assertTrue(profile['notificationCapabilities']['expiryReminder'])
         prefs=profile['profile']['notificationSettings']; prefs['lowBalance']=True
         self.client.put('/api/profile',json={'notificationSettings':prefs},headers=self.h)
-        self.client.post('/api/balance/topup',json={'amountKopecks':30000,'provider':'platega'},headers={**self.h,'Idempotency-Key':'lowbalancefund000'})
+        self.client.post('/api/balance/topup',json={'amountKopecks':10000,'provider':'platega'},headers={**self.h,'Idempotency-Key':'lowbalancefund000'})
         order=self.client.post('/api/orders',json={'planCode':'30-days'},headers=self.h).json()['order']
         for _ in range(2): self.client.post(f"/api/orders/{order['id']}/demo-pay",json={'scenario':'success'},headers=self.h)
         with closing(connect(self.settings.database_path)) as db:
@@ -138,12 +138,12 @@ class MessagingTests(unittest.TestCase):
         self.assertNotIn('Демо-баланса',sent[0]['text'])
         prefs['lowBalance']=True
         self.client.put('/api/profile',json={'notificationSettings':prefs},headers=self.h)
-        self.client.post('/api/balance/topup',json={'amountKopecks':30000,'provider':'platega'},headers={**self.h,'Idempotency-Key':'lowbalancefund001'})
+        self.client.post('/api/balance/topup',json={'amountKopecks':10000,'provider':'platega'},headers={**self.h,'Idempotency-Key':'lowbalancefund001'})
         another=self.client.post('/api/orders',json={'planCode':'30-days'},headers=self.h).json()['order']
         self.client.post(f"/api/orders/{another['id']}/demo-pay",json={'scenario':'success'},headers=self.h)
         sent=[]
         while process_one(self.settings,sender=lambda _,m,p:(sent.append(p) or {'ok':True}),now=2000000000): pass
-        self.assertEqual(sum('Демо-баланса' in s['text'] for s in sent),1)
+        self.assertEqual(sum('Пополните баланс' in s['text'] for s in sent),1)
 
     def test_removed_admin_does_not_receive_queued_demo_message(self):
         from dataclasses import replace

@@ -194,6 +194,11 @@ h1, h2, p { overflow-wrap: anywhere; }
 .plan-card-main h2 small { color: #aab7cc; font-size: 11px; font-weight: 570; letter-spacing: 0; }
 .plan-card-main p { margin: 7px 0 0; color: #8896ac; font-size: 10px; }
 .plan-divider { height: 1px; margin: 17px 0 12px; background: var(--line); }
+.plan-description { margin: 10px 0 0; color: #aab7cc; font-size: 11px; line-height: 1.5; }
+.plan-specs { display: flex; flex-direction: column; gap: 6px; margin: 11px 0 0; padding: 0; list-style: none; }
+.plan-specs li { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 10px; }
+.plan-specs li span { color: #7f8da3; }
+.plan-specs li strong { color: #c9d4e6; font-weight: 570; text-align: right; }
 .plan-price-row > div { display: flex; flex-direction: column; gap: 5px; }
 .plan-price-row > div span { color: #8795aa; font-size: 9px; }
 .plan-price-row > div strong { font-size: 14px; }
@@ -306,6 +311,8 @@ h1, h2, p { overflow-wrap: anywhere; }
 .balance-hero strong { font-size: 2rem; }
 .account-link { width:100%; display:flex; justify-content:space-between; padding:13px 0; text-align:left; border-bottom:1px solid #29324d; }
 .account-link:last-child { border:0; }
+.happ-help ol { display:flex; flex-direction:column; gap:8px; margin:0; padding-left:19px; color:#a7b2ca; font-size:.86rem; line-height:1.55; }
+.happ-help li::marker { color:#627fe5; font-weight:600; }
 .info-tabs { display:flex; gap:8px; overflow-x:auto; padding-bottom:6px; }
 .info-tabs button { white-space:nowrap; padding:9px 12px; border:1px solid #33405d; border-radius:12px; color:#a7b2ca; }
 .info-tabs button.selected { background:#627fe5; color:white; }

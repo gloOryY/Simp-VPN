@@ -15,7 +15,7 @@ import {
   subscribeTelegramEnv,
 } from "@/lib/telegram-webapp";
 
-type Plan = { id: string; code: string; title: string; durationDays: number; priceKopecks: number; originalPriceKopecks: number };
+type Plan = { id: string; code: string; title: string; durationDays: number | null; priceKopecks: number; originalPriceKopecks: number; available?: number; manualFulfillment?: boolean; catalogOnly?: boolean; description?: string; devices?: string; traffic?: string; locations?: string; delivery?: string };
 type HealthItem = { state: string; note: string };
 type Subscription = {
   status: "none" | "provisioning" | "active" | "expired" | "support_required";
@@ -53,6 +53,14 @@ type AppConfig = {
   liveConnectivity: boolean;
   supportTelegramUrl: string | null;
   supportEmail: string | null;
+  privacyUrl: string;
+  termsUrl: string;
+  plategaEnabled: boolean;
+  topupMinKopecks: number;
+  topupMaxKopecks: number;
+  reviewCode?: string | null;
+  rouletteEnabled: boolean;
+  demoScenariosEnabled: boolean;
   health: { ingress: HealthItem; upstream: HealthItem };
 };
 type DemoScenario = "success" | "cancelled" | "provisioning_failure" | "amount_mismatch";
@@ -104,16 +112,6 @@ function healthLabel(state: string) {
   if (state === "degraded") return "Есть сбой";
   if (state === "unreachable") return "Недоступно";
   return "Не настроено";
-}
-
-function orderStateLabel(state?: string) {
-  if (state === "pending") return "Ожидает оплаты";
-  if (state === "cancelled") return "Оплата отменена";
-  if (state === "paid" || state === "provisioning") return "Готовим доступ";
-  if (state === "provisioned") return "Оформлен · демо";
-  if (state === "provisioning_failed") return "Оплата записана · нужен повтор";
-  if (state === "refunded") return "Возврат проведён";
-  return "Нет заказа";
 }
 
 function Icon({ name, size = 20 }: { name: "moon" | "home" | "link" | "help" | "arrow" | "shield" | "copy" | "check" | "spark" | "refresh" | "wallet" | "users" | "chat" | "user"; size?: number }) {
@@ -202,7 +200,6 @@ export default function HomePage() {
   const plansQuery = useQuery({
     queryKey: ["plans"],
     queryFn: () => api<{ currency: string; plans: Plan[]; discount: {percent:number;expiresAt:string}|null }>("/api/plans"),
-    enabled: sessionQuery.isSuccess,
     refetchInterval: view === "plans" ? 10_000 : false,
     refetchOnMount: "always",
   });
@@ -217,6 +214,35 @@ export default function HomePage() {
 
   const homeBalance = useQuery({ queryKey: ["balance"], queryFn: () => api<{amountKopecks: number; transactions: unknown[]}>("/api/balance"), enabled: sessionQuery.isSuccess });
   const homeReferrals = useQuery({ queryKey: ["referrals"], queryFn: () => api<{referrals: unknown[]}>("/api/referrals"), enabled: sessionQuery.isSuccess });
+
+  const [payNote,setPayNote]=useState("");
+  const [plategaPayId,setPlategaPayId]=useState<string|null>(null);
+  const profileQuery=useQuery({queryKey:["profile"],queryFn:()=>api<{profile:{email:string|null}}>("/api/profile"),enabled:sessionQuery.isSuccess});
+  const checkoutEmail=profileQuery.data?.profile.email ?? null;
+  useEffect(()=>{
+    if(!plategaPayId) return;
+    let cancelled=false;
+    const tick=async()=>{
+      try{
+        const res=await api<{status:string}>(`/api/payments/${plategaPayId}`);
+        if(cancelled) return;
+        if(res.status==="confirmed"||res.status==="canceled"||res.status==="chargebacked"||res.status==="amount_mismatch"){
+          setPlategaPayId(null);
+          await Promise.all([
+            queryClient.invalidateQueries({queryKey:["me"]}),
+            queryClient.invalidateQueries({queryKey:["balance"]}),
+            queryClient.invalidateQueries({queryKey:["orders"]}),
+          ]);
+          if(res.status==="confirmed"){ setPayNote("Платёж подтверждён, заказ обрабатывается."); setView("result"); }
+          else setPayNote(`Платёж завершён со статусом: ${res.status}.`);
+          return;
+        }
+      }catch{ /* keep polling */ }
+      window.setTimeout(tick,4000);
+    };
+    window.setTimeout(tick,2500);
+    return ()=>{cancelled=true;};
+  },[plategaPayId,queryClient,setView]);
 
   const createOrderMutation = useMutation({
     mutationFn: (plan: Plan) => api<{ order: Order }>("/api/orders", {
@@ -242,6 +268,20 @@ export default function HomePage() {
       await queryClient.invalidateQueries({ queryKey: ["me"] });
       await queryClient.invalidateQueries({ queryKey: ["balance"] });
     },
+  });
+
+  // Real payment via Platega: create a checkout transaction, open the payment
+  // form and poll the status back here (the webhook is the primary channel).
+  const plategaPayMutation = useMutation({
+    mutationFn: (orderId: string) => api<{pending:boolean;duplicate:boolean;redirect:string|null;transactionId:string}>(
+      `/api/orders/${orderId}/pay`, { method: "POST", body: "{}" }),
+    onSuccess: async (result) => {
+      if(!result.redirect){ setPayNote("Платёж уже обработан: обновите заказ."); return; }
+      window.open(result.redirect,"_blank","noopener,noreferrer");
+      setPayNote("Переходим к оплате… Оставьте окно оплаты открытым.");
+      setPlategaPayId(result.transactionId);
+    },
+    onError: (err) => setPayNote(err instanceof Error ? err.message : "Ошибка платежа"),
   });
 
   const retryMutation = useMutation({
@@ -278,6 +318,7 @@ export default function HomePage() {
   const currentStatus = subscription?.status ?? "none";
   const latestOrder = completedOrder ?? null;
   const canUseDemo = sessionQuery.isSuccess && configQuery.data?.demoPaymentsEnabled === true;
+  const plategaEnabled = sessionQuery.isSuccess && configQuery.data?.plategaEnabled === true;
   const selectedScenarioLabel = useMemo(() => ({
     success: "Оплата прошла",
     cancelled: "Оплата отменена",
@@ -373,7 +414,7 @@ export default function HomePage() {
               <div className="status-card-footer"><span className="demo-live-dot" />Демо · реальный VPN-шлюз не подключён</div>
             </section>
 
-            <button className="button button-primary button-large" onClick={() => { void plansQuery.refetch(); setView("plans"); }} disabled={!canUseDemo}>
+            <button className="button button-primary button-large" onClick={() => { void plansQuery.refetch(); setView("plans"); }}>
               <span>{startButtonLabel}</span><Icon name="arrow" size={19} />
             </button>
             {!canUseDemo && inTelegram && configQuery.data?.telegramAuthEnabled === false && (
@@ -389,7 +430,7 @@ export default function HomePage() {
               <div className="inline-error" role="alert">{sessionQuery.error instanceof ApiError && sessionQuery.error.code === "session_cookie_blocked" ? sessionQuery.error.message : (inTelegram ? "Не удалось войти через Telegram." : "Не удалось открыть демо-сессию.")} <button className="text-action" onClick={() => sessionQuery.refetch()}>Повторить</button></div>
             )}
 
-            <button className="roulette-entry" onClick={() => setView("roulette")} disabled={!canUseDemo}><span className="roulette-entry-icon" aria-hidden="true">✦</span><span><strong>Ежедневная рулетка</strong><small>Бесплатная прокрутка и демо-призы</small></span><span aria-hidden="true">→</span></button>
+            {configQuery.data?.rouletteEnabled && <button className="roulette-entry" onClick={() => setView("roulette")} disabled={!canUseDemo}><span className="roulette-entry-icon" aria-hidden="true">✦</span><span><strong>Ежедневная рулетка</strong><small>Бесплатная прокрутка и демо-призы</small></span><span aria-hidden="true">→</span></button>}
             <div className="account-grid"><button className="account-card account-tile" onClick={() => goTab("balance")}><strong>Баланс · {homeBalance.data ? formatKopecks(homeBalance.data.amountKopecks) : "—"}</strong><small>Пополнить и история →</small></button><button className="account-card account-tile" onClick={() => goTab("referrals")}><strong>Рефералы · {homeReferrals.data?.referrals.length ?? "—"}</strong><small>Пригласить друзей →</small></button></div>
             <section className="how-card">
               <div className="section-heading"><div><p className="eyebrow">ВСЁ ПРОСТО</p><h2>Как это работает</h2></div><span className="spark-badge"><Icon name="spark" size={17} /></span></div>
@@ -433,55 +474,37 @@ export default function HomePage() {
           </section>
         )}
 
-        {view === "tab" && activeTab === "balance" && <BalanceTab enabled={sessionQuery.isSuccess} demo={configQuery.data?.demoPaymentsEnabled === true} />}
+        {view === "tab" && activeTab === "balance" && <BalanceTab enabled={sessionQuery.isSuccess} demo={configQuery.data?.demoPaymentsEnabled === true} platega={configQuery.data?.plategaEnabled === true} />}
         {view === "tab" && activeTab === "referrals" && <ReferralsTab enabled={sessionQuery.isSuccess} />}
         {view === "tab" && activeTab === "profile" && <ProfileTab enabled={sessionQuery.isSuccess} onSupport={() => goTab("support")} onInfo={() => goTab("info")} onAdmin={adminAccess.data?.admin ? () => goTab("admin") : undefined} />}
         {view === "tab" && activeTab === "admin" && adminAccess.data?.admin && <AdminPanel onBack={() => goTab("profile")} />}
-        {view === "tab" && activeTab === "info" && <InfoTab onBack={() => goTab("profile")} />}
+        {view === "tab" && activeTab === "info" && <InfoTab onBack={() => goTab("profile")} privacyUrl={configQuery.data?.privacyUrl} termsUrl={configQuery.data?.termsUrl} supportEmail={configQuery.data?.supportEmail} />}
         {view === "tab" && activeTab === "support" && (
           <section className="view-content support-view" aria-labelledby="support-title">
-            <div className="page-heading"><p className="eyebrow">МЫ НА СВЯЗИ</p><h1 id="support-title">Поддержка</h1><p>Подключение собственных серверов ещё не настроено. Состояние сети не проверяется.</p></div>
-            <DemoBanner />
-            <div className="health-list">
-              <HealthRow label="Панель управления" item={subscription?.health.ingress ?? configQuery.data?.health.ingress} />
-              <HealthRow label="VPN-серверы" item={subscription?.health.upstream ?? configQuery.data?.health.upstream} />
-            </div>
-            <section className="support-card">
-              <span className="support-icon"><Icon name="help" size={21} /></span>
-              <div><h2>Если не удаётся подключиться</h2><p>В демо-среде подключение не работает: шлюз не настроен. В реальной конфигурации сначала проверьте статус подписки и обновите профиль в Happ.</p></div>
-              <ol className="troubleshoot-list">
-                <li>Проверьте срок подписки и состояние заказа.</li>
-                <li>Сверьте, что в Happ добавлена актуальная ссылка.</li>
-                <li>При ошибке выдачи повторите операцию ниже.</li>
+            <div className="page-heading"><p className="eyebrow">МЫ НА СВЯЗИ</p><h1 id="support-title">Поддержка</h1></div>
+            <section className="account-card"><h2>Связаться с поддержкой</h2>{configQuery.data?.supportTelegramUrl && <p><a href={configQuery.data.supportTelegramUrl} target="_blank" rel="noreferrer">Telegram поддержки ↗</a></p>}{configQuery.data?.supportEmail && <p><a href={`mailto:${configQuery.data.supportEmail}`}>{configQuery.data.supportEmail}</a></p>}{!configQuery.data?.supportTelegramUrl && !configQuery.data?.supportEmail && <p>Контакты поддержки пока не настроены.</p>}<p>В обращении укажите номер заказа из раздела «Подписка». Ссылки подписки и ключи в переписку не отправляйте.</p></section>
+            <section className="account-card"><h2>Документы</h2><p><a href={configQuery.data?.privacyUrl} target="_blank" rel="noreferrer">Политика конфиденциальности ↗</a></p><p><a href={configQuery.data?.termsUrl} target="_blank" rel="noreferrer">Пользовательское соглашение ↗</a></p></section>
+            <section className="account-card happ-help"><h2>Как подключить ключ VPN в Happ</h2>
+              <ol>
+                <li>Скопируйте ссылку подписки — она находится в разделе «Подписка».</li>
+                <li>Откройте приложение Happ (App Store или Google Play).</li>
+                <li>Выберите добавление подписки по ссылке.</li>
+                <li>Вставьте ссылку и сохраните профиль.</li>
+                <li>Выберите нужную локацию (Германия, Нидерланды, Финляндия, Россия) и включите подключение.</li>
               </ol>
+              <p>Если подключение не устанавливается: проверьте срок подписки, обновите профиль по ссылке заново и при повторяющейся ошибке напишите в поддержку.</p>
             </section>
-            {subscription?.status === "support_required" && retryOrderId && (
-              <button className="button button-secondary full-width" disabled={!canUseDemo || retryMutation.isPending} onClick={() => retryMutation.mutate(retryOrderId)}>
-                {retryMutation.isPending ? <><span className="spinner" />Повторяем выдачу…</> : "Повторить выдачу доступа"}
-              </button>
-            )}
-            {retryMutation.isError && <p className="inline-error" role="alert">{retryMutation.error.message}</p>}
-            <section className="reference-card">
-              <div className="reference-top"><span>Номер последнего заказа</span><Icon name="link" size={16} /></div>
-              <strong className="reference-code">{meQuery.data?.lastOrder?.reference ?? "Пока нет заказов"}</strong>
-              <p>Состояние заказа: <strong>{orderStateLabel(meQuery.data?.lastOrder?.status)}</strong>. Для обращения достаточно номера и статуса — ссылка подписки и ключи не передаются.</p>
-              {meQuery.data?.lastOrder?.reference && (
-                <button className="button button-quiet full-width" onClick={() => void copyValue(`Simpsons VPN · демо\nЗаказ: ${meQuery.data?.lastOrder?.reference}\nЗаказ: ${orderStateLabel(meQuery.data?.lastOrder?.status)}\nПодписка: ${subscription?.status ?? "неизвестно"}`, "Безопасная сводка скопирована.")}>
-                  <Icon name="copy" size={17} />Скопировать сводку
-                </button>
-              )}
-            </section>
-            <section className="account-card"><h2>Связаться с поддержкой</h2>{configQuery.data?.supportTelegramUrl && <p><a href={configQuery.data.supportTelegramUrl} target="_blank" rel="noreferrer">Telegram поддержки ↗</a></p>}{configQuery.data?.supportEmail && <p><a href={`mailto:${configQuery.data.supportEmail}`}>{configQuery.data.supportEmail}</a></p>}{!configQuery.data?.supportTelegramUrl && !configQuery.data?.supportEmail && <p>Контакты поддержки пока не настроены.</p>}</section><button className="back-link" onClick={() => goTab("profile")}>← Профиль</button>
+            <button className="back-link" onClick={() => goTab("profile")}>← Профиль</button>
           </section>
         )}
 
-        {view === "roulette" && <Roulette onBack={() => goTab("home")} enabled={canUseDemo} />}
+        {view === "roulette" && configQuery.data?.rouletteEnabled && <Roulette onBack={() => goTab("home")} enabled={canUseDemo} />}
 
         {view === "plans" && (
           <section className="view-content" aria-labelledby="plans-title">
             <button className="back-link" onClick={() => setView("tab")}><span aria-hidden="true">←</span> Назад</button>
             <div className="page-heading compact-heading"><p className="eyebrow">ВЫБЕРИТЕ СРОК</p><h1 id="plans-title">Тарифы</h1><p>Точная длительность. Цена загружается из каталога сервера.</p></div>
-            <div className="demo-note"><span className="note-icon"><Icon name="spark" size={16} /></span><span>Демо-цены в рублях. Оплата производится с демо-баланса.</span></div>
+            <div className="demo-note"><span className="note-icon"><Icon name="spark" size={16} /></span><span>Тарифы: оплата — реальная через Platega; VPN-сеть не подключена, подписки выдаются как демо-инструкция. Демо-оплата доступна только владельцу при включённом демо.</span></div>
             {plansQuery.data?.discount && <div className="roulette-active">Скидка −{plansQuery.data.discount.percent}% на все тарифы · до {formatDate(plansQuery.data.discount.expiresAt)} МСК</div>}
             {plansQuery.isLoading && <LoadingCard label="Загружаем тарифы…" />}
             {plansQuery.isError && <RetryCard label="Не удалось загрузить тарифы." onRetry={() => plansQuery.refetch()} />}
@@ -490,18 +513,26 @@ export default function HomePage() {
                 {plans.map((plan, index) => (
                   <article className={`plan-card ${index === 1 ? "plan-featured" : ""}`} key={plan.code}>
                     {index === 1 && <span className="popular-label">ПОПУЛЯРНЫЙ ВЫБОР</span>}
-                    <div className="plan-card-main"><div><h2>{plan.durationDays}<small>дней</small></h2><p>{plan.durationDays === 30 ? "На месяц" : plan.durationDays === 60 ? "На два месяца" : "На три месяца"}</p></div><span className="plan-spark"><Icon name="spark" size={17} /></span></div>
+                    <div className="plan-card-main"><div><h2>{plan.code === "lifetime" ? "Навсегда" : <>{plan.durationDays}<small>дней</small></>}</h2><p>{plan.code === "lifetime" ? `Ручная выдача · в наличии ${plan.available ?? 0}` : plan.durationDays === 30 ? "На месяц" : plan.durationDays === 60 ? "На два месяца" : "На три месяца"}</p></div><span className="plan-spark"><Icon name="spark" size={17} /></span></div>
+                    {plan.description && <p className="plan-description">{plan.description}</p>}
+                    {(plan.devices || plan.traffic || plan.locations) && (
+                      <ul className="plan-specs">
+                        {plan.devices && <li><span>Устройства</span><strong>{plan.devices}</strong></li>}
+                        {plan.traffic && <li><span>Трафик</span><strong>{plan.traffic}</strong></li>}
+                        {plan.locations && <li><span>Локации</span><strong>{plan.locations}</strong></li>}
+                      </ul>
+                    )}
                     <div className="plan-divider" />
-                    <div className="plan-price-row"><div><span>Итого {plan.originalPriceKopecks > plan.priceKopecks && <del>{formatKopecks(plan.originalPriceKopecks)}</del>}</span><strong>{formatKopecks(plan.priceKopecks)}</strong></div><button className="button button-primary plan-select" disabled={!canUseDemo || createOrderMutation.isPending} onClick={() => void beginCheckout(plan)}>
-                      {createOrderMutation.isPending && selectedPlan?.code === plan.code ? <span className="spinner" /> : <>Выбрать<Icon name="arrow" size={17} /></>}
+                    <div className="plan-price-row"><div><span>Итого {plan.originalPriceKopecks > plan.priceKopecks && <del>{formatKopecks(plan.originalPriceKopecks)}</del>}</span><strong>{formatKopecks(plan.priceKopecks)}</strong></div><button className="button button-primary plan-select" disabled={plan.catalogOnly || !canUseDemo || createOrderMutation.isPending} onClick={() => void beginCheckout(plan)}>
+                      {plan.catalogOnly ? "Скоро" : createOrderMutation.isPending && selectedPlan?.code === plan.code ? <span className="spinner" /> : <>Выбрать<Icon name="arrow" size={17} /></>}
                     </button></div>
                   </article>
                 ))}
               </div>
             )}
             {createOrderMutation.isError && <div className="inline-error" role="alert">{createOrderMutation.error.message} <button className="text-action" onClick={() => plansQuery.refetch()}>Повторить</button></div>}
-            {!canUseDemo && configQuery.data?.demoAuthEnabled === false && <div className="inline-notice">Оформление доступно только в локальной демо-среде.</div>}
-            <p className="plan-footnote">Период считается точно по 24 часа на день. Продление начинается с текущего срока, если он ещё не закончился.</p>
+            {!canUseDemo && configQuery.data?.demoAuthEnabled === false && <div className="inline-notice">Оформление реальных заказов пока недоступно.</div>}
+            <p className="plan-footnote">Дневные тарифы считаются по 24 часа. «Навсегда» — демо-заказ с ручной обработкой, без реального VPN или оплаты.</p>
           </section>
         )}
 
@@ -512,21 +543,32 @@ export default function HomePage() {
             <DemoBanner />
             <section className="checkout-summary">
               <div className="summary-line"><span>Тариф</span><strong>{completedOrder?.plan.title ?? selectedPlan?.title ?? "—"}</strong></div>
-              <div className="summary-line"><span>Длительность</span><strong>{completedOrder?.plan.durationDays ?? selectedPlan?.durationDays ?? 0} дней</strong></div>
+              <div className="summary-line"><span>Длительность</span><strong>{selectedPlan?.code === "lifetime" ? "Навсегда · ручная выдача" : `${completedOrder?.plan.durationDays ?? selectedPlan?.durationDays ?? 0} дней`}</strong></div>
+              {selectedPlan?.delivery && <div className="summary-line"><span>Получение</span><strong>{selectedPlan.delivery}</strong></div>}
               <div className="summary-total"><span>Итого в демо-каталоге</span><strong>{formatKopecks(completedOrder?.priceKopecks ?? selectedPlan?.priceKopecks ?? 0)}</strong></div>
             </section>
-            <fieldset className="scenario-fieldset">
+            {configQuery.data?.demoScenariosEnabled && <fieldset className="scenario-fieldset">
               <legend>Выберите результат симуляции</legend>
-              <label className={`scenario-option ${scenario === "success" ? "selected" : ""}`}><input type="radio" name="scenario" value="success" checked={scenario === "success"} onChange={() => setScenario("success")} /><span className="radio-mark" /><span><strong>Оплата успешна</strong><small>Демо-платёж и выдача доступа</small></span></label>
+              <label className={`scenario-option ${scenario === "success" ? "selected" : ""}`}><input type="radio" name="scenario" value="success" checked={scenario === "success"} onChange={() => setScenario("success")} /><span className="radio-mark" /><span><strong>Оплата успешна</strong><small>{selectedPlan?.code === "lifetime" ? "Демо-платёж и ручная обработка" : "Демо-платёж и выдача доступа"}</small></span></label>
               <label className={`scenario-option ${scenario === "cancelled" ? "selected" : ""}`}><input type="radio" name="scenario" value="cancelled" checked={scenario === "cancelled"} onChange={() => setScenario("cancelled")} /><span className="radio-mark" /><span><strong>Отменить оплату</strong><small>Заказ останется без списания</small></span></label>
-              <label className={`scenario-option ${scenario === "provisioning_failure" ? "selected" : ""}`}><input type="radio" name="scenario" value="provisioning_failure" checked={scenario === "provisioning_failure"} onChange={() => setScenario("provisioning_failure")} /><span className="radio-mark" /><span><strong>Сбой выдачи доступа</strong><small>Платёж записан, заказ ждёт повтора</small></span></label>
+              {selectedPlan?.code !== "lifetime" && <label className={`scenario-option ${scenario === "provisioning_failure" ? "selected" : ""}`}><input type="radio" name="scenario" value="provisioning_failure" checked={scenario === "provisioning_failure"} onChange={() => setScenario("provisioning_failure")} /><span className="radio-mark" /><span><strong>Сбой выдачи доступа</strong><small>Платёж записан, заказ ждёт повтора</small></span></label>}
               <label className={`scenario-option ${scenario === "amount_mismatch" ? "selected" : ""}`}><input type="radio" name="scenario" value="amount_mismatch" checked={scenario === "amount_mismatch"} onChange={() => setScenario("amount_mismatch")} /><span className="radio-mark" /><span><strong>Несовпадение суммы</strong><small>Заказ должен быть отклонён без доступа</small></span></label>
-            </fieldset>
+            </fieldset>}
             {paymentMutation.isError && <div className="inline-error" role="alert">{paymentMutation.error.message} {paymentMutation.error instanceof ApiError && paymentMutation.error.code === "discount_expired" && <button className="text-action" onClick={() => { void plansQuery.refetch(); setView("plans"); }}>Выбрать тариф заново</button>} {paymentMutation.error instanceof ApiError && paymentMutation.error.code === "insufficient_balance" && <button className="text-action" onClick={() => goTab("balance")}>Пополнить баланс</button>}</div>}
-            <button className="button button-primary button-large" disabled={!canUseDemo || !completedOrder || paymentMutation.isPending} onClick={() => completedOrder && paymentMutation.mutate({ orderId: completedOrder.id, selectedScenario: scenario })}>
-              {paymentMutation.isPending ? <><span className="spinner" />Обрабатываем…</> : <><span>Запустить: {selectedScenarioLabel}</span><Icon name="arrow" size={19} /></>}
-            </button>
-            <p className="safe-caption"><Icon name="shield" size={15} />Сумма списывается только с демо-баланса; реальных платежей нет.</p>
+            {plategaEnabled && completedOrder && (
+              <>
+                <p className="safe-caption"><Icon name="shield" size={15} />Оплата реального платежа Platega. После подтверждения платежа заказ будет обработан; VPN-сеть не подключена.</p>
+                {!checkoutEmail && <div className="inline-notice">Для платежа нужен email — укажите его в разделе «Профиль» и вернитесь к оформлению.</div>}
+                <button className="button button-primary button-large" disabled={!checkoutEmail || plategaPayMutation.isPending || plategaPayId !== null} onClick={() => completedOrder && plategaPayMutation.mutate(completedOrder.id)}>
+                  {plategaPayMutation.isPending ? <><span className="spinner" />Создаём платёж…</> : <><span>Оплатить Platega</span><Icon name="arrow" size={19} /></>}
+                </button>
+                {payNote && <p className={payNote.startsWith("Платёж подтверждён") ? "success-text" : "inline-error"} role="status">{payNote}</p>}
+              </>
+            )}
+            {!plategaEnabled && <button className="button button-primary button-large" disabled={!canUseDemo || !completedOrder || paymentMutation.isPending} onClick={() => completedOrder && paymentMutation.mutate({ orderId: completedOrder.id, selectedScenario: scenario })}>
+              {paymentMutation.isPending ? <><span className="spinner" />Обрабатываем…</> : <><span>{configQuery.data?.demoScenariosEnabled ? `Запустить: ${selectedScenarioLabel}` : "Оплатить"}</span><Icon name="arrow" size={19} /></>}
+            </button>}
+            {!plategaEnabled && <p className="safe-caption"><Icon name="shield" size={15} />{selectedPlan?.code === "lifetime" ? "После демо-оплаты заказ ждёт ручной обработки; реальные платежи и VPN не подключены." : "Сумма списывается только с демо-баланса; реальных платежей нет."}</p>}
           </section>
         )}
 
@@ -535,8 +577,8 @@ export default function HomePage() {
             <div className={`result-icon ${completedOrder?.status === "provisioning_failed" ? "result-icon-warn" : completedOrder?.status === "cancelled" ? "result-icon-neutral" : ""}`}>
               {completedOrder?.status === "provisioning_failed" ? <Icon name="help" size={28} /> : completedOrder?.status === "cancelled" ? <span>×</span> : <Icon name="check" size={29} />}
             </div>
-            <div className="result-heading"><p className="eyebrow">ДЕМО-СЦЕНАРИЙ ЗАВЕРШЁН</p><h1 id="result-title">{completedOrder?.status === "provisioned" ? "Доступ оформлен" : completedOrder?.status === "provisioning_failed" ? "Нужен повтор" : completedOrder?.status === "cancelled" ? "Оплата отменена" : "Сценарий обработан"}</h1><p>{completedOrder?.status === "provisioned" ? "Заказ сохранён, тестовая ссылка создана." : completedOrder?.status === "provisioning_failed" ? "Платёж в демо записан, но шлюз не выдал доступ. Это видно и доступно для повтора." : completedOrder?.status === "cancelled" ? "Платёж не создан, доступ не продлён." : "Сверьте статус заказа ниже."}</p></div>
-            {completedOrder && <section className="result-order"><div className="summary-line"><span>Номер заказа</span><strong className="reference-code">{completedOrder.reference}</strong></div><div className="summary-line"><span>Срок</span><strong>{completedOrder.plan.durationDays} дней</strong></div><div className="summary-line"><span>Сумма</span><strong>{formatKopecks(completedOrder.priceKopecks)}</strong></div><div className="summary-line"><span>Состояние</span><strong>{completedOrder.status === "provisioned" ? "Оформлен · демо" : completedOrder.status === "provisioning_failed" ? "Ошибка выдачи" : completedOrder.status === "cancelled" ? "Отменён" : completedOrder.status}</strong></div></section>}
+            <div className="result-heading"><p className="eyebrow">{configQuery.data?.demoScenariosEnabled ? "ДЕМО-СЦЕНАРИЙ ЗАВЕРШЁН" : "ЗАКАЗ ОБРАБОТАН"}</p><h1 id="result-title">{completedOrder?.status === "provisioned" ? "Доступ оформлен" : completedOrder?.status === "manual_required" ? "Ожидает ручной обработки" : completedOrder?.status === "provisioning_failed" ? "Нужен повтор" : completedOrder?.status === "cancelled" ? "Оплата отменена" : "Сценарий обработан"}</h1><p>{completedOrder?.status === "provisioned" ? "Заказ сохранён, тестовая ссылка создана." : completedOrder?.status === "manual_required" ? "Оплата прошла; заказ ожидает владельца. VPN-сеть не подключена." : completedOrder?.status === "provisioning_failed" ? "Платёж записан, но шлюз не выдал доступ. Это видно и доступно для повтора." : completedOrder?.status === "cancelled" ? "Платёж не создан, доступ не продлён." : "Сверьте статус заказа ниже."}</p></div>
+            {completedOrder && <section className="result-order"><div className="summary-line"><span>Номер заказа</span><strong className="reference-code">{completedOrder.reference}</strong></div><div className="summary-line"><span>Срок</span><strong>{completedOrder.plan.code === "lifetime" ? "Навсегда" : `${completedOrder.plan.durationDays} дней`}</strong></div><div className="summary-line"><span>Сумма</span><strong>{formatKopecks(completedOrder.priceKopecks)}</strong></div><div className="summary-line"><span>Состояние</span><strong>{completedOrder.status === "provisioned" ? "Оформлен · демо" : completedOrder.status === "manual_required" ? "Ожидает владельца · демо" : completedOrder.status === "provisioning_failed" ? "Ошибка выдачи" : completedOrder.status === "cancelled" ? "Отменён" : completedOrder.status}</strong></div></section>}
             <DemoBanner />
             {completedOrder?.status === "provisioning_failed" && <button className="button button-secondary button-large" disabled={retryMutation.isPending} onClick={() => retryMutation.mutate(completedOrder.id)}>{retryMutation.isPending ? <><span className="spinner" />Повторяем выдачу…</> : "Повторить выдачу"}</button>}
             {retryMutation.isError && <p className="inline-error" role="alert">{retryMutation.error.message}</p>}
@@ -561,7 +603,7 @@ export default function HomePage() {
 }
 
 function DemoBanner() {
-  return <div className="demo-banner"><span className="banner-lock"><Icon name="shield" size={16} /></span><span><strong>Демо-режим</strong><small>Сеть не подключена. Это не VPN-доступ.</small></span></div>;
+  return <div className="demo-banner"><span className="banner-lock"><Icon name="shield" size={16} /></span><span><strong>Демо-режим</strong><small>VPN-сеть не подключена; оплата — реальная через Platega.</small></span></div>;
 }
 
 function LoadingCard({ label }: { label: string }) {

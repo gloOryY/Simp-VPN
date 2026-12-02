@@ -38,12 +38,22 @@ class H1AppTests(unittest.TestCase):
 
     def test_static_and_unsupported_api_fail_closed(self):
         self.assertEqual(self.client.get("/").text, "hello")
-        self.assertFalse(self.client.get("/api/config").json()["demoPaymentsEnabled"])
+        config = self.client.get("/api/config").json()
+        # No payment provider is configured in this environment: the payment
+        # button is not exposed and business endpoints stay closed.
+        self.assertFalse(config["paymentEnabled"])
         response = self.client.get("/api/orders")
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.json()["error"]["code"], "not_implemented")
-        for path in ("/api/balance", "/api/roulette"):
-            self.assertEqual(self.client.get(path).status_code, 403)
+        # Without a payment provider and without demo mode, business endpoints
+        # fail closed: unauthenticated requests get 401, and roulette (disabled
+        # by default) reports the route as not found.
+        self.assertEqual(self.client.get("/api/balance").status_code, 401)
+        self.assertEqual(self.client.get("/api/roulette").status_code, 404)
+        self.assertEqual(config["supportEmail"], "qwertyresgs@tutamail.com")
+        self.assertIn("/docs/privacy", config["privacyUrl"])
+        self.assertIn("/docs/terms", config["termsUrl"])
+        self.assertFalse(config["rouletteEnabled"])
         response = self.client.get("/sub/test")
         self.assertEqual(response.status_code, 503)
         self.assertNotIn("vless://", response.text)

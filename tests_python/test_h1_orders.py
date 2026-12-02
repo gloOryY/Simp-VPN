@@ -16,7 +16,7 @@ class OrdersTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         root = Path(self.temp.name)
         static = root / "static"; static.mkdir(); (static / "index.html").write_text("ok")
-        self.app = create_app(Settings(ORIGIN, root / "db", static, TOKEN, local_insecure=True, demo_enabled=True))
+        self.app = create_app(Settings(ORIGIN, root / "db", static, TOKEN, local_insecure=True, demo_enabled=True, roulette_enabled=True))
         self.client = TestClient(self.app, base_url=ORIGIN)
         self.headers = {"origin":ORIGIN}
         self.client.post("/api/demo/session", json={}, headers=self.headers)
@@ -42,10 +42,10 @@ class OrdersTests(unittest.TestCase):
                 finally:c.close()
             result=list(pool.map(pay,range(2)))
         self.assertEqual(sorted(r["duplicate"] for r in result), [False,True])
-        self.assertEqual(self.client.get("/api/balance").json()["amountKopecks"],70100)
+        self.assertEqual(self.client.get("/api/balance").json()["amountKopecks"],91000)
         first=self.client.get('/api/me').json()['subscription']
         self.assertEqual(first['status'],'active'); original=first['profileUrl']
-        self.assertIn('не содержит рабочих ключей', self.client.get(original).text)
+        self.assertIn('ключи подключения не хранятся', self.client.get(original).text)
         renewal=self.create_order('order_request_456789')
         self.client.post(f"/api/orders/{renewal['id']}/demo-pay",json={'scenario':'success'},headers=self.headers)
         second=self.client.get('/api/me').json()['subscription']

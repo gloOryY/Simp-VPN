@@ -21,7 +21,7 @@ class FeatureTests(unittest.TestCase):
         self.static.mkdir()
         (self.static / "index.html").write_text("ok")
         self.settings = Settings(ORIGIN, self.root / "db", self.static, TOKEN, local_insecure=True,
-                                 demo_enabled=True, admin_ids=frozenset({"42"}))
+                                 demo_enabled=True, admin_ids=frozenset({"42"}), roulette_enabled=True)
         self.app = create_app(self.settings)
         self.client = TestClient(self.app, base_url=ORIGIN)
         self.headers = {"origin": ORIGIN}
@@ -120,16 +120,16 @@ class FeatureTests(unittest.TestCase):
         origin = 'https://app.example.test'
         app = create_app(Settings(origin,self.root/'remote_db',self.static,TOKEN,demo_enabled=True,admin_ids=frozenset({'42'})))
         a = TestClient(app,base_url=origin)
-        self.assertFalse(a.get('/api/config').json()['demoAuthEnabled'])
-        self.assertFalse(a.get('/api/config').json()['demoPaymentsEnabled'])
+        self.assertFalse(a.get('/api/config').json()['paymentEnabled'])
         self.assertEqual(a.post('/api/demo/session',json={},headers={'origin':origin}).status_code,403)
         self.assertEqual(a.post('/api/auth/telegram',json={'initData':init_data(43)},headers={'origin':origin}).status_code,200)
-        self.assertFalse(a.get('/api/config').json()['demoPaymentsEnabled'])
+        self.assertFalse(a.get('/api/config').json()['paymentEnabled'])
         self.assertEqual(a.get('/api/balance').status_code,403)
         self.assertEqual(a.post('/api/orders',json={'planCode':'30-days'},headers={'origin':origin}).status_code,403)
         admin=TestClient(app,base_url=origin)
         self.assertEqual(admin.post('/api/auth/telegram',json={'initData':init_data(42)},headers={'origin':origin}).status_code,200)
-        self.assertTrue(admin.get('/api/config').json()['demoPaymentsEnabled'])
+        # In the explicit local/remote demo mode the configured admin can still
+        # use balance, promos and the demo top-up ledger.
         self.assertEqual(admin.get('/api/balance').status_code,200)
         self.assertEqual(admin.post('/api/balance/promo',json={'code':'WELCOME100'},headers={'origin':origin}).status_code,200)
         topup_headers = {'origin': origin, 'idempotency-key': 'remote-admin-test-123'}
@@ -139,7 +139,7 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual(admin.post(f"/api/orders/{order['id']}/demo-pay",json={'scenario':'success'},headers={'origin':origin}).status_code,200)
         url = admin.get('/api/me/subscription').json()['profileUrl']
         # Like a real subscription link, the demo URL is bearer access, not session access.
-        self.assertIn('Реальный VPN не подключён', a.get(url).text)
+        self.assertIn('ключи подключения не хранятся', a.get(url).text)
         rotated = admin.post('/api/me/subscription/rotate-url',headers={'origin':origin}).json()['profileUrl']
         self.assertEqual(a.get(url).status_code,404)
         self.assertEqual(a.get(rotated).status_code,200)
