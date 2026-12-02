@@ -50,6 +50,18 @@ def loading_card(label: str) -> str:
     return f'<div class="loading-card"><span class="spinner"></span><span>{esc(label)}</span></div>'
 
 
+def video_loader(label: str = "Загружаем приложение…", full_screen: bool = False) -> str:
+    """Decorative loading screen with the animated loader video (dancing Homer).
+
+    The video never controls when loading ends — purely decorative, safe to use
+    for the auth/pending state.
+    """
+    cls = "video-only-loader video-only-loader-full" if full_screen else "video-only-loader"
+    return (f'<div class="{cls}" role="status" aria-label="{esc(label)}" aria-live="polite">'
+            f'<video class="video-only-loader-video" src="/media/loading.mp4" muted playsinline '
+            f'autoplay loop preload="auto" aria-hidden="true"></video></div>')
+
+
 def retry_card(label: str) -> str:
     return (f'<div class="retry-card"><p>{esc(label)}</p>'
             f'<a class="button button-secondary" href="/?view=tab&tab=subscription">Повторить</a></div>')
@@ -62,7 +74,7 @@ def flash_notice(text: str) -> str:
 def auth_pending(eyebrow: str, title: str) -> str:
     return (f'<section class="view-content"><div class="page-heading">'
             f'<p class="eyebrow">{esc(eyebrow)}</p><h1>{esc(title)}</h1></div>'
-            f'{loading_card("Выполняем вход…")}</section>')
+            f'{video_loader("Выполняем вход…")}</section>')
 
 
 # ---------------------------------------------------------------------------
@@ -114,8 +126,8 @@ def render_home(ctx: dict) -> str:
   <a class="button button-primary button-large" href="/?view=plans"><span>{esc(start_label)}</span>{icon('arrow', 19)}</a>
   {roulette_entry}
   <div class="account-grid">
-    <a class="account-card account-tile" href="/?view=tab&tab=balance"><strong>Баланс · {esc(money(balance.get('amountKopecks', 0)) if balance else '—')}</strong><small>Пополнить и история →</small></a>
-    <a class="account-card account-tile" href="/?view=tab&tab=referrals"><strong>Рефералы · {esc(len(referrals.get('referrals', [])) if referrals else '—')}</strong><small>Пригласить друзей →</small></a>
+    <a class="account-card account-tile" href="/?view=tab&tab=balance"><strong>Баланс · {esc(money(balance.get('amountKopecks', 0)) if balance else money(0))}</strong><small>Пополнить и история →</small></a>
+    <a class="account-card account-tile" href="/?view=tab&tab=referrals"><strong>Рефералы · {esc(str(len(referrals.get('referrals', [])) if referrals else 0))}</strong><small>Пригласить друзей →</small></a>
   </div>
   <section class="how-card">
     <div class="section-heading"><div><p class="eyebrow">ВСЁ ПРОСТО</p><h2>Как это работает</h2></div><span class="spark-badge">{icon('spark', 17)}</span></div>
