@@ -12,8 +12,8 @@ OUTPUT = ROOT / "artifacts" / "h1cloud-test.zip"
 
 
 def main():
-    if not (STATIC / "index.html").is_file():
-        raise SystemExit("Build the frontend first: npm run build:h1-static")
+    if not (STATIC / "app.css").is_file():
+        raise SystemExit("Static assets missing: copy python_port/static (app.css, brand, media) before packaging")
     files = [ROOT / "h1cloud.py", ROOT / "requirements.txt"]
     files += sorted(p for p in (ROOT / "python_port").rglob("*")
                     if p.is_file() and not p.is_symlink() and "__pycache__" not in p.parts

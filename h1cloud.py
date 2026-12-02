@@ -18,8 +18,8 @@ def main() -> None:
     args = parser.parse_args()
     root = Path(__file__).resolve().parent
     origin = os.environ.get("H1_PUBLIC_ORIGIN", "")
-    if not (root / "python_port" / "static" / "index.html").is_file():
-        raise RuntimeError("Static frontend missing; build with npm run build:h1-static before uploading")
+    if not (root / "python_port" / "static" / "app.css").is_file():
+        raise RuntimeError("Static frontend assets missing; copy python_port/static before uploading")
     settings = Settings(
         public_origin=origin,
         database_path=Path(os.environ.get("H1_DATABASE_PATH", str(root / "data" / "h1cloud.sqlite3"))),

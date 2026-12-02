@@ -492,5 +492,48 @@ def create_app(settings: Settings) -> FastAPI:
         with closing(connect(settings.database_path)) as db:
             return public_profile(db,token,int(time.time()))
 
+    @app.get("/", response_class=HTMLResponse)
+    async def mini_app(request: Request):
+        from python_port.context import build_context
+        from python_port.views import (render_admin, render_balance, render_checkout,
+                                       render_home, render_info, render_plans, render_profile,
+                                       render_referrals, render_result, render_roulette,
+                                       render_subscription, render_support)
+        params = request.query_params
+        view = params.get("view", "tab")
+        tab = params.get("tab", "home")
+        section = params.get("section", "FAQ")
+        flash = params.get("msg", "")
+        ctx = build_context(request, settings, tab=tab, view=view, flash=flash, section=section)
+
+        from python_port.webui import page
+        if view == "plans":
+            body = render_plans(ctx)
+        elif view == "checkout":
+            body = render_checkout(ctx)
+        elif view == "result":
+            body = render_result(ctx)
+        elif view == "roulette":
+            body = render_roulette(ctx)
+        elif tab == "subscription":
+            body = render_subscription(ctx)
+        elif tab == "balance":
+            body = render_balance(ctx)
+        elif tab == "referrals":
+            body = render_referrals(ctx)
+        elif tab == "profile":
+            body = render_profile(ctx)
+        elif tab == "support":
+            body = render_support(ctx)
+        elif tab == "info":
+            body = render_info(ctx, section=section)
+        elif tab == "admin":
+            body = render_admin(ctx)
+        else:
+            body = render_home(ctx)
+        nav_tab = tab if view == "tab" else "home"
+        return HTMLResponse(page(body, view=view, tab=nav_tab, flash=flash,
+                                 env_label=ctx["config"]["environment_chip"]))
+
     app.mount("/", StaticFiles(directory=str(settings.static_path), html=True, check_dir=False), name="static")
     return app

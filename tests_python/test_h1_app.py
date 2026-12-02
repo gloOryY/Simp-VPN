@@ -37,7 +37,11 @@ class H1AppTests(unittest.TestCase):
         self.temp.cleanup()
 
     def test_static_and_unsupported_api_fail_closed(self):
-        self.assertEqual(self.client.get("/").text, "hello")
+        # The Mini App root is now server-rendered in Python (no React bundle).
+        root = self.client.get("/")
+        self.assertEqual(root.status_code, 200)
+        self.assertIn("Simpsons VPN", root.text)
+        self.assertIn("app-shell", root.text)
         config = self.client.get("/api/config").json()
         # No payment provider is configured in this environment: the payment
         # button is not exposed and business endpoints stay closed.
