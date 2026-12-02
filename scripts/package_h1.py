@@ -1,7 +1,8 @@
-"""Create a deployable *test* archive after `npm run build:h1-static`.
+"""Create a deployable *test* archive from the Python server.
 
-No .env, databases, Git metadata or Node dependencies are included. The app is
-not ready for real VPN sales; review README before any hosting test.
+No .env, databases, Git metadata or Node dependencies are included. The
+frontend is server-rendered in Python; no TypeScript/Next.js build is required.
+The app is not ready for real VPN sales; review README before any hosting test.
 """
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -12,8 +13,8 @@ OUTPUT = ROOT / "artifacts" / "h1cloud-test.zip"
 
 
 def main():
-    if not (STATIC / "index.html").is_file():
-        raise SystemExit("Build the frontend first: npm run build:h1-static")
+    if not (STATIC / "app.css").is_file():
+        raise SystemExit("Static assets missing: copy python_port/static (app.css, brand, media) before packaging")
     files = [ROOT / "h1cloud.py", ROOT / "requirements.txt"]
     files += sorted(p for p in (ROOT / "python_port").rglob("*")
                     if p.is_file() and not p.is_symlink() and "__pycache__" not in p.parts
