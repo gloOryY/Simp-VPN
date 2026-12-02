@@ -1,7 +1,8 @@
-"""Create a deployable *test* archive after `npm run build:h1-static`.
+"""Create a deployable *test* archive from the Python server.
 
-No .env, databases, Git metadata or Node dependencies are included. The app is
-not ready for real VPN sales; review README before any hosting test.
+No .env, databases, Git metadata or Node dependencies are included. The
+frontend is server-rendered in Python; no TypeScript/Next.js build is required.
+The app is not ready for real VPN sales; review README before any hosting test.
 """
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile

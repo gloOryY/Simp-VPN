@@ -247,11 +247,11 @@ def _nav(active_tab: str, view: str, roulette_enabled: bool) -> str:
         cls = "nav-item nav-active" if active else "nav-item"
         href = f"/?view=tab&tab={tab}"
         items.append(f'<a class="{cls}" href="{href}">{icon(icon_name, 20)}<span>{esc(label)}</span></a>')
-    return "\n".join(items)
+    return f'<nav class="bottom-nav">{"".join(items)}</nav>'
 
 
 def page(body: str, *, view: str = "tab", tab: str = "home", title: str = "Simpsons VPN",
-         flash: str = "", env_label: str = "TELEGRAM MINI APP", show_nav: bool = True) -> str:
+         flash: str = "", env_label: str = "", show_nav: bool = True) -> str:
     flash_html = ""
     if flash:
         flash_html = (f'<div id="toast" class="toast-message show" role="status" aria-live="polite">'
@@ -279,7 +279,6 @@ def page(body: str, *, view: str = "tab", tab: str = "home", title: str = "Simps
         <span class="brand-name">Simpsons VPN</span>
       </div>
       <div class="topbar-actions">
-        <span class="environment-chip"><span class="environment-dot"></span>{esc(env_label)}</span>
         <a class="topbar-profile" href="/?view=tab&tab=profile" aria-label="Профиль" title="Профиль">{icon("user", 19)}</a>
       </div>
     </header>

@@ -532,8 +532,7 @@ def create_app(settings: Settings) -> FastAPI:
         else:
             body = render_home(ctx)
         nav_tab = tab if view == "tab" else "home"
-        return HTMLResponse(page(body, view=view, tab=nav_tab, flash=flash,
-                                 env_label=ctx["config"]["environment_chip"]))
+        return HTMLResponse(page(body, view=view, tab=nav_tab, flash=flash))
 
     app.mount("/", StaticFiles(directory=str(settings.static_path), html=True, check_dir=False), name="static")
     return app

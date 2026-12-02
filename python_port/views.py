@@ -106,7 +106,6 @@ def render_home(ctx: dict) -> str:
     {status_main}
     <div class="status-card-footer"><span class="demo-live-dot"></span>Оплата — реальная; VPN-сеть подключается отдельно.</div>
   </section>
-  {demo_banner()}
   <a class="button button-primary button-large" href="/?view=plans"><span>{esc(start_label)}</span>{icon('arrow', 19)}</a>
   {roulette_entry}
   <div class="account-grid">
@@ -121,7 +120,6 @@ def render_home(ctx: dict) -> str:
       <li><span class="step-number">03</span><div><strong>Ссылка останется вашей</strong><small>Продление не меняет ссылку профиля</small></div></li>
     </ol>
   </section>
-  <div class="small-disclaimer">{icon('shield', 15)}<span>Подписка управляет доступом и сроком; VPN-сеть подключается отдельным ключом.</span></div>
 </section>"""
 
 
@@ -209,7 +207,6 @@ def render_subscription(ctx: dict) -> str:
     return f"""
 <section class="view-content" aria-labelledby="subscription-title">
   <div class="page-heading"><p class="eyebrow">ДОСТУП И ПРОФИЛЬ</p><h1 id="subscription-title">Подписка</h1><p>Срок, состояние и ваша ссылка — в одном месте.</p></div>
-  {demo_banner()}
   {panel}
 </section>"""
 
