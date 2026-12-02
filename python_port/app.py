@@ -41,6 +41,7 @@ class Settings:
     bot_enabled: bool = False
     demo_enabled: bool = False
     admin_ids: frozenset[str] = frozenset()
+    fulfillment_ids: frozenset[str] = frozenset()
     bot_username: str = ""
     mini_app_short_name: str = ""
 
@@ -54,12 +55,19 @@ class Settings:
             raise ValueError("insecure mode is restricted to loopback/test hosts")
         if any(not x.isascii() or not x.isdigit() or x.startswith("0") for x in self.admin_ids):
             raise ValueError("admin IDs must be positive ASCII Telegram IDs")
+        if any(not x.isascii() or not x.isdigit() or x.startswith("0") for x in self.fulfillment_ids):
+            raise ValueError("fulfillment IDs must be positive ASCII Telegram IDs")
         if self.demo_enabled and not self.local_insecure and not self.admin_ids:
             raise ValueError("remote demo requires explicitly configured Telegram admins")
         if self.bot_enabled and (not self.bot_token or parts.scheme != "https"):
             raise ValueError("enabled bot requires TELEGRAM_BOT_TOKEN and an HTTPS origin")
         if self.database_path.resolve().is_relative_to(self.static_path.resolve()):
             raise ValueError("database must not be inside the public static directory")
+
+    @property
+    def fulfillment_targets(self) -> frozenset[str]:
+        """Recipients of paid-order notifications; fulfillment IDs override admins."""
+        return self.fulfillment_ids or self.admin_ids
 
 
 def connect(path: Path) -> sqlite3.Connection:

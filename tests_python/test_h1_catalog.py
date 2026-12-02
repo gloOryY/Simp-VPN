@@ -41,6 +41,30 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(disabled.post('/api/orders',json={'planCode':'lifetime'},headers=self.h).status_code,403)
         disabled.close()
 
+    def test_fulfillment_recipient_and_buyer_link(self):
+        self.assertEqual(Settings(ORIGIN,self.settings.database_path,self.settings.static_path,TOKEN,admin_ids=frozenset({OWNER})).fulfillment_targets,frozenset({OWNER}))
+        settings=Settings(ORIGIN,self.settings.database_path,self.settings.static_path,TOKEN,demo_enabled=True,
+                          admin_ids=frozenset({OWNER}),fulfillment_ids=frozenset({'5954927985'}))
+        self.assertEqual(settings.fulfillment_targets,frozenset({'5954927985'}))
+        client=TestClient(create_app(settings),base_url=ORIGIN)
+        self.addCleanup(client.close)
+        self.command(int(OWNER),'/add_lifetime 1',1)
+        self.assertEqual(client.post('/api/auth/telegram',json={'initData':init_data(int(OWNER))},headers=self.h).status_code,200)
+        client.post('/api/balance/topup',json={'amountKopecks':110000,'provider':'platega'},headers={**self.h,'Idempotency-Key':'fund_fulfillment_1'})
+        order=client.post('/api/orders',json={'planCode':'lifetime'},headers=self.h).json()['order']
+        self.assertEqual(client.post(f"/api/orders/{order['id']}/demo-pay",json={'scenario':'success'},headers=self.h).status_code,200)
+        with closing(connect(self.settings.database_path)) as db:
+            rows=db.execute("SELECT telegram_id FROM bot_deliveries WHERE kind='manual_lifetime'").fetchall()
+            self.assertEqual([r['telegram_id'] for r in rows],['5954927985'])
+            with db:
+                db.execute("INSERT OR IGNORE INTO bot_chats(telegram_id,created_at,updated_at) VALUES(?,?,?)",('5954927985',1,1))
+        sent=[]
+        self.assertTrue(process_one(settings,sender=lambda _,m,p:(sent.append(p) or {'ok':True}),now=2000000000))
+        self.assertEqual(sent[0]['chat_id'],'5954927985')
+        self.assertIn('купил подписку «Навсегда»',sent[0]['text'])
+        # Demo login has no username, so the buyer link is the tg:// deep link.
+        self.assertIn(f'tg://user?id={OWNER}',sent[0]['text'])
+
     def test_demo_manual_purchase_is_atomic_and_admin_notified(self):
         self.command(int(OWNER),'/add_lifetime 1',1); self.login()
         self.client.post('/api/balance/topup',json={'amountKopecks':220000,'provider':'platega'},headers={**self.h,'Idempotency-Key':'fund_lifetime_1234'})
@@ -60,7 +84,9 @@ class CatalogTests(unittest.TestCase):
         self.assertTrue(pay(winner).json()['duplicate'])
         sent=[]
         self.assertTrue(process_one(self.settings,sender=lambda _,m,p:(sent.append(p) or {'ok':True}),now=2000000000))
-        self.assertIn(winner['reference'],sent[0]['text']); self.assertIn('ДЕМО',sent[0]['text'])
+        self.assertIn(winner['reference'],sent[0]['text'])
+        self.assertIn('купил подписку «Навсегда»',sent[0]['text'])
+        self.assertIn(OWNER,sent[0]['text'])
         self.assertIn(winner['reference'],self.command(int(OWNER),'/lifetime_orders',2))
         self.assertIn('недоступна',self.command(123,f"/lifetime_done {winner['reference']}",3))
         self.assertIn('отмечен',self.command(int(OWNER),f"/lifetime_done {winner['reference']}",4))

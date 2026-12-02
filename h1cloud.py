@@ -25,6 +25,7 @@ def main() -> None:
         bot_enabled=os.environ.get("H1_BOT_ENABLED") == "true",
         demo_enabled=os.environ.get("H1_DEMO_ENABLED") == "true",
         admin_ids=frozenset(x.strip() for x in os.environ.get("ADMIN_TELEGRAM_IDS", "").split(",") if x.strip()),
+        fulfillment_ids=frozenset(x.strip() for x in os.environ.get("FULFILLMENT_TELEGRAM_IDS", "").split(",") if x.strip()),
         bot_username=os.environ.get("TELEGRAM_BOT_USERNAME", "").removeprefix("@"),
         mini_app_short_name=os.environ.get("TELEGRAM_MINI_APP_SHORT_NAME", ""),
     )

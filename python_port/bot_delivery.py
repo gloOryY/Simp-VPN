@@ -84,11 +84,20 @@ def process_one(settings, sender=call_telegram, now: int | None = None) -> bool:
             payload = {"chat_id":item["telegram_id"],"text":"🎰 Доступна бесплатная демо-прокрутка рулетки! Откройте мини-апп.","reply_markup":{"inline_keyboard":[[{"text":"Открыть мини-апп","web_app":{"url":settings.public_origin}}]]}}
             method = "sendMessage"
         elif not skip and item["kind"] == "manual_lifetime":
-            order = db.execute("SELECT reference,user_id,status FROM demo_orders WHERE id=? AND plan_code='lifetime'", (item['spin_id'],)).fetchone()
-            skip = (not settings.demo_enabled or item['telegram_id'] not in settings.admin_ids
+            order = db.execute("""SELECT o.reference,o.user_id,o.status,u.display_name,u.username FROM demo_orders o
+              LEFT JOIN users u ON u.telegram_id=o.user_id WHERE o.id=? AND o.plan_code='lifetime'""", (item['spin_id'],)).fetchone()
+            skip = (not settings.demo_enabled or item['telegram_id'] not in settings.fulfillment_targets
                     or not order or order['status'] != 'manual_required')
             if not skip:
-                payload = {"chat_id":item['telegram_id'], "text":f"ДЕМО-заказ {order['reference']}: тариф «Навсегда» ожидает ручной обработки. Клиент: {order['user_id']}. Реальные оплата и VPN не подключены."}
+                buyer = order['user_id']
+                if order['username']:
+                    buyer_link = f"https://t.me/{order['username']}"
+                else:
+                    buyer_link = f"tg://user?id={buyer}"
+                payload = {"chat_id":item['telegram_id'], "text":(
+                    f"Пользователь купил подписку «Навсегда» (демо-заказ {order['reference']}).\n"
+                    f"Покупатель: {order['display_name'] or buyer} — {buyer_link} (ID {buyer}).\n"
+                    f"Создайте ссылку для happ и выдайте доступ вручную. Реальные деньги и VPN не подключены.")}
                 method = "sendMessage"
         elif not skip and item["kind"] == "expiry":
             ent = db.execute("SELECT expires_at,status FROM demo_entitlements WHERE user_id=?", (item["telegram_id"],)).fetchone()

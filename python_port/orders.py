@@ -154,8 +154,8 @@ def register_orders(app, settings, current_user):
                 db.execute("INSERT INTO demo_transactions VALUES(?,?,?,?,?,?,?)", (uuid.uuid4().hex,uid,-order['price'],'Демо-покупка: ручная выдача',f'purchase:{order_id}','demo',now))
                 db.execute("UPDATE demo_orders SET status='manual_required',paid_at=? WHERE id=?", (now,order_id))
                 db.execute("INSERT INTO audit_events VALUES(?,?,?,?,?)", (uuid.uuid4().hex,uid,'demo_lifetime_manual_required',order['reference'],now))
-                for admin_id in settings.admin_ids:
-                    db.execute("INSERT OR IGNORE INTO bot_deliveries(id,delivery_key,telegram_id,kind,spin_id,available_at) VALUES(?,?,?,?,?,?)", (uuid.uuid4().hex, f'manual_lifetime:{order_id}:{admin_id}',admin_id,'manual_lifetime',order_id,now))
+                for target_id in settings.fulfillment_targets:
+                    db.execute("INSERT OR IGNORE INTO bot_deliveries(id,delivery_key,telegram_id,kind,spin_id,available_at) VALUES(?,?,?,?,?,?)", (uuid.uuid4().hex, f'manual_lifetime:{order_id}:{target_id}',target_id,'manual_lifetime',order_id,now))
                 order = db.execute("SELECT * FROM demo_orders WHERE id=?", (order_id,)).fetchone()
                 return {"order":order_response(order),"provisioning":{"status":"manual_required","lastError":None},"duplicate":False,"demo":True}
             db.execute("INSERT INTO demo_transactions VALUES(?,?,?,?,?,?,?)", (uuid.uuid4().hex,uid,-order["price"],"Демо-покупка подписки",f"purchase:{order_id}","demo",now))
