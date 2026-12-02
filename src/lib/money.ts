@@ -2,9 +2,9 @@
 
 export const CURRENCY = "RUB" as const;
 
-/** Top-up limits: 100 ₽ … 100 000 ₽ (same range as the reference product). */
+/** Top-up limits: 100 ₽ … 10 000 ₽ — the payment provider's per-transaction cap. */
 export const TOPUP_MIN_KOPECKS = 10_000;
-export const TOPUP_MAX_KOPECKS = 10_000_000;
+export const TOPUP_MAX_KOPECKS = 1_000_000;
 
 export const REFERRAL_COMMISSION_PERCENT = 25;
 export const TOPUP_PROVIDERS = ["platega", "rolly"] as const;

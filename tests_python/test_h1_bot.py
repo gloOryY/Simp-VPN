@@ -7,7 +7,7 @@ class BotTests(unittest.TestCase):
         private = {"chat": {"id": 12, "type": "private"}, "from": {"id": 12}, "text": "/start"}
         chat, text, keyboard = reply_for(private, "https://app.example.test")
         self.assertEqual(chat, 12)
-        self.assertIn("не подключены", text)
+        self.assertIn("не подключён", text)
         self.assertEqual(keyboard["inline_keyboard"][0][0]["web_app"]["url"], "https://app.example.test")
         self.assertIsNone(reply_for({**private, "chat": {"id": 12, "type": "group"}}, "https://app.example.test"))
         self.assertIsNone(reply_for({**private, "from": {"id": 13}}, "https://app.example.test"))

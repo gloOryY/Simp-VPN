@@ -1,4 +1,9 @@
-"""Subscription/payment simulator: local or allowlisted admin, NEVER real VPN/payment."""
+"""Subscription orders: demo balance payments and real Platega checkout.
+
+With Platega disabled this is a local/admin simulator. With Platega enabled
+any authenticated user can create orders, pay via Platega and pay from a real
+balance; VPN provisioning itself stays demo/manual.
+"""
 from __future__ import annotations
 
 import base64
@@ -35,6 +40,57 @@ def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def fulfill_paid_order(db, settings, order, now: int, *, demo: bool = True, charge_balance: bool = True) -> dict:
+    """Grant a paid order and return provisioning info.
+
+    The caller holds the IMMEDIATE transaction and has already validated that
+    the order may be paid. ``charge_balance`` deducts the price from the
+    balance ledger (balance payments); direct provider payments skip it.
+    """
+    uid = order["user_id"]
+    if order["plan_code"] == LIFETIME_CODE:
+        claimed = db.execute("UPDATE plan_inventory SET available=available-1 WHERE plan_code=? AND available>0", (LIFETIME_CODE,)).rowcount
+        if not claimed and charge_balance:
+            # Balance payment without stock: reject before charging.
+            return {"status": "out_of_stock", "lastError": None}
+        # A confirmed provider payment must never be dropped: lifetime is
+        # fulfilled manually anyway, the owner tops up stock and issues it.
+        if charge_balance:
+            db.execute("INSERT INTO demo_transactions VALUES(?,?,?,?,?,?,?)", (uuid.uuid4().hex, uid, -order['price'], 'Демо-покупка: ручная выдача' if demo else 'Покупка «Навсегда» (ручная выдача)', f'purchase:{order["id"]}', 'demo' if demo else 'balance', now))
+        db.execute("UPDATE demo_orders SET status='manual_required',paid_at=? WHERE id=?", (now,order["id"]))
+        db.execute("INSERT INTO audit_events VALUES(?,?,?,?,?)", (uuid.uuid4().hex,uid,'demo_lifetime_manual_required' if demo else 'lifetime_manual_required',order['reference'],now))
+        for target_id in settings.fulfillment_targets:
+            db.execute("INSERT OR IGNORE INTO bot_deliveries(id,delivery_key,telegram_id,kind,spin_id,available_at) VALUES(?,?,?,?,?,?)", (uuid.uuid4().hex, f'manual_lifetime:{order["id"]}:{target_id}',target_id,'manual_lifetime',order["id"],now))
+        return {"status": "manual_required", "lastError": None}
+    balance = db.execute("SELECT coalesce(sum(amount),0) FROM demo_transactions WHERE user_id=?", (uid,)).fetchone()[0]
+    if charge_balance:
+        db.execute("INSERT INTO demo_transactions VALUES(?,?,?,?,?,?,?)", (uuid.uuid4().hex,uid,-order["price"],"Демо-покупка подписки" if demo else "Покупка подписки (с баланса)",f"purchase:{order['id']}","demo" if demo else "balance",now))
+    current = db.execute("SELECT * FROM demo_entitlements WHERE user_id=?", (uid,)).fetchone()
+    starts = max(now,current["expires_at"]) if current else now
+    expires = starts + order["duration_days"] * 86400
+    if current:
+        db.execute("UPDATE demo_entitlements SET plan_title=?,duration_days=?,starts_at=?,expires_at=?,status='active' WHERE user_id=?", (order["plan_title"],order["duration_days"],starts,expires,uid))
+    else:
+        db.execute("INSERT INTO demo_entitlements(user_id,plan_title,duration_days,starts_at,expires_at,status) VALUES(?,?,?,?,?,'active')", (uid,order["plan_title"],order["duration_days"],starts,expires))
+    db.execute("INSERT INTO demo_grants VALUES(?,?,?,?)", (order["id"],uid,starts,expires))
+    ent = db.execute("SELECT * FROM demo_entitlements WHERE user_id=?", (uid,)).fetchone()
+    if not ent["token_hash"]:
+        token = make_token(db,uid,ent["token_version"])
+        db.execute("UPDATE demo_entitlements SET token_hash=? WHERE user_id=?", (token_hash(token),uid))
+    db.execute("UPDATE demo_orders SET status='provisioned',paid_at=?,completed_at=? WHERE id=?", (now,now,order["id"]))
+    db.execute("INSERT INTO audit_events VALUES(?,?,?,?,?)", (uuid.uuid4().hex,uid,"demo_order_paid" if demo else "order_paid",order["reference"],now))
+    if uid.isascii() and uid.isdigit():
+        db.execute("INSERT OR IGNORE INTO bot_deliveries(id,delivery_key,telegram_id,kind,spin_id,available_at) VALUES(?,?,?,?,?,?)", (uuid.uuid4().hex, f"order:{order['id']}:provisioned", uid, "provisioning", order["id"], now))
+        profile = db.execute("SELECT settings FROM profiles WHERE user_id=?", (uid,)).fetchone()
+        try:
+            low_balance_enabled = bool(profile and json.loads(profile['settings']).get('lowBalance') is True)
+        except (ValueError, TypeError, AttributeError):
+            low_balance_enabled = False
+        if charge_balance and low_balance_enabled and balance - order['price'] < min(plan[2] for plan in PLANS.values()):
+            db.execute("INSERT OR IGNORE INTO bot_deliveries(id,delivery_key,telegram_id,kind,available_at) VALUES(?,?,?,?,?)", (uuid.uuid4().hex, f"low_balance:{order['id']}", uid, "low_balance", now))
+    return {"status": "succeeded", "lastError": None}
+
+
 def order_response(row):
     return {"id":row["id"], "reference":row["reference"], "status":row["status"],
             "plan":{"code":row["plan_code"],"title":row["plan_title"],"durationDays":row["duration_days"]},
@@ -67,7 +123,14 @@ def public_profile(db, token: str, now: int):
 
 
 def register_orders(app, settings, current_user):
+    def demo_only(user):
+        return settings.demo_enabled and (settings.local_insecure or user["telegram_id"] in settings.admin_ids)
+
     def authorize(request):
+        if settings.platega_enabled:
+            user = current_user(request)
+            if not user: return None, error(401,"authentication_required","Необходимо войти.")
+            return user, None
         if not settings.demo_enabled: return None, error(403,"demo_disabled","Доступно только в локальном демо-режиме.")
         user = current_user(request)
         if not user: return None, error(401,"authentication_required","Необходимо войти.")
@@ -128,64 +191,53 @@ def register_orders(app, settings, current_user):
         scenario = body.get("scenario") if body else None
         if scenario not in ("success","cancelled","provisioning_failure","amount_mismatch"):
             return error(400,"invalid_scenario","Выберите демо-сценарий.")
+        # "success" pays from the balance: once Platega top-ups exist that is a
+        # real purchase; the failure scenarios stay a local/admin simulation.
+        demo = demo_only(user)
+        if scenario != "success" and not demo:
+            return error(403,"demo_disabled","Демо-сценарии доступны только в демо-режиме.")
         uid,now = user["telegram_id"],int(time.time())
         with transaction(settings.database_path) as db:
             order = db.execute("SELECT * FROM demo_orders WHERE id=? AND user_id=?", (order_id,uid)).fetchone()
             if not order: return error(404,"order_not_found","Заказ не найден.")
             if order["status"] != "pending":
                 if order["paid_at"] is not None:
-                    return {"order":order_response(order),"provisioning":None,"duplicate":True,"demo":True}
+                    return {"order":order_response(order),"provisioning":None,"duplicate":True,"demo":demo}
                 return error(409,"order_not_pending","Этот заказ уже нельзя оплатить.")
             if scenario == "amount_mismatch": return error(409,"payment_mismatch","Сумма не совпала. Доступ не выдан.")
             if scenario == "cancelled":
                 db.execute("UPDATE demo_orders SET status='cancelled' WHERE id=?", (order_id,))
                 order = db.execute("SELECT * FROM demo_orders WHERE id=?", (order_id,)).fetchone()
-                return {"order":order_response(order),"provisioning":None,"duplicate":False,"demo":True}
+                return {"order":order_response(order),"provisioning":None,"duplicate":False,"demo":demo}
             if order["discount_percent"] and (order["discount_expires_at"] is None or order["discount_expires_at"] <= now):
                 return error(409,"discount_expired","Срок скидки закончился. Выберите тариф заново.")
             balance = db.execute("SELECT coalesce(sum(amount),0) FROM demo_transactions WHERE user_id=?", (uid,)).fetchone()[0]
-            if balance < order["price"]: return error(409,"insufficient_balance","Недостаточно средств на демо-балансе.")
-            if order['plan_code'] == LIFETIME_CODE:
-                if scenario == 'provisioning_failure':
-                    return error(400,'invalid_scenario','Для ручной выдачи используйте сценарий успешной оплаты.')
-                claimed = db.execute("UPDATE plan_inventory SET available=available-1 WHERE plan_code=? AND available>0", (LIFETIME_CODE,)).rowcount
-                if not claimed:
-                    return error(409,'out_of_stock','Тариф «Навсегда» закончился; демо-баланс не списан.')
-                db.execute("INSERT INTO demo_transactions VALUES(?,?,?,?,?,?,?)", (uuid.uuid4().hex,uid,-order['price'],'Демо-покупка: ручная выдача',f'purchase:{order_id}','demo',now))
-                db.execute("UPDATE demo_orders SET status='manual_required',paid_at=? WHERE id=?", (now,order_id))
-                db.execute("INSERT INTO audit_events VALUES(?,?,?,?,?)", (uuid.uuid4().hex,uid,'demo_lifetime_manual_required',order['reference'],now))
-                for target_id in settings.fulfillment_targets:
-                    db.execute("INSERT OR IGNORE INTO bot_deliveries(id,delivery_key,telegram_id,kind,spin_id,available_at) VALUES(?,?,?,?,?,?)", (uuid.uuid4().hex, f'manual_lifetime:{order_id}:{target_id}',target_id,'manual_lifetime',order_id,now))
+            if balance < order["price"]: return error(409,"insufficient_balance","Недостаточно средств на балансе. Пополните баланс." if not demo else "Недостаточно средств на демо-балансе.")
+            if order['plan_code'] == LIFETIME_CODE and scenario == 'provisioning_failure':
+                return error(400,'invalid_scenario','Для ручной выдачи используйте сценарий успешной оплаты.')
+            if scenario == "provisioning_failure":
+                # Simulated provisioning failure: payment recorded, access not
+                # issued; the order stays visible for the retry endpoint.
+                db.execute("INSERT INTO demo_transactions VALUES(?,?,?,?,?,?,?)", (uuid.uuid4().hex,uid,-order["price"],"Демо-покупка подписки",f"purchase:{order_id}","demo",now))
+                current = db.execute("SELECT * FROM demo_entitlements WHERE user_id=?", (uid,)).fetchone()
+                starts = max(now,current["expires_at"]) if current else now
+                expires = starts + order["duration_days"] * 86400
+                if current:
+                    db.execute("UPDATE demo_entitlements SET plan_title=?,duration_days=?,starts_at=?,expires_at=?,status='support_required' WHERE user_id=?", (order["plan_title"],order["duration_days"],starts,expires,uid))
+                else:
+                    db.execute("INSERT INTO demo_entitlements(user_id,plan_title,duration_days,starts_at,expires_at,status) VALUES(?,?,?,?,?,'support_required')", (uid,order["plan_title"],order["duration_days"],starts,expires))
+                db.execute("INSERT INTO demo_grants VALUES(?,?,?,?)", (order_id,uid,starts,expires))
+                db.execute("UPDATE demo_orders SET status='provisioning_failed',paid_at=?,completed_at=NULL WHERE id=?", (now,order_id))
+                db.execute("INSERT INTO audit_events VALUES(?,?,?,?,?)", (uuid.uuid4().hex,uid,"demo_order_paid",order["reference"],now))
+                if uid.isascii() and uid.isdigit():
+                    db.execute("INSERT OR IGNORE INTO bot_deliveries(id,delivery_key,telegram_id,kind,spin_id,available_at) VALUES(?,?,?,?,?,?)", (uuid.uuid4().hex, f"order:{order_id}:provisioning_failed", uid, "provisioning", order_id, now))
                 order = db.execute("SELECT * FROM demo_orders WHERE id=?", (order_id,)).fetchone()
-                return {"order":order_response(order),"provisioning":{"status":"manual_required","lastError":None},"duplicate":False,"demo":True}
-            db.execute("INSERT INTO demo_transactions VALUES(?,?,?,?,?,?,?)", (uuid.uuid4().hex,uid,-order["price"],"Демо-покупка подписки",f"purchase:{order_id}","demo",now))
-            current = db.execute("SELECT * FROM demo_entitlements WHERE user_id=?", (uid,)).fetchone()
-            starts = max(now,current["expires_at"]) if current else now
-            expires = starts + order["duration_days"] * 86400
-            status = "support_required" if scenario == "provisioning_failure" else "active"
-            if current:
-                db.execute("UPDATE demo_entitlements SET plan_title=?,duration_days=?,starts_at=?,expires_at=?,status=? WHERE user_id=?", (order["plan_title"],order["duration_days"],starts,expires,status,uid))
-            else:
-                db.execute("INSERT INTO demo_entitlements(user_id,plan_title,duration_days,starts_at,expires_at,status) VALUES(?,?,?,?,?,?)", (uid,order["plan_title"],order["duration_days"],starts,expires,status))
-            db.execute("INSERT INTO demo_grants VALUES(?,?,?,?)", (order_id,uid,starts,expires))
-            ent = db.execute("SELECT * FROM demo_entitlements WHERE user_id=?", (uid,)).fetchone()
-            if status == "active" and not ent["token_hash"]:
-                token = make_token(db,uid,ent["token_version"])
-                db.execute("UPDATE demo_entitlements SET token_hash=? WHERE user_id=?", (token_hash(token),uid))
-            order_status = "provisioned" if status == "active" else "provisioning_failed"
-            db.execute("UPDATE demo_orders SET status=?,paid_at=?,completed_at=? WHERE id=?", (order_status,now,now if status == "active" else None,order_id))
-            db.execute("INSERT INTO audit_events VALUES(?,?,?,?,?)", (uuid.uuid4().hex,uid,"demo_order_paid",order["reference"],now))
-            if uid.isascii() and uid.isdigit():
-                db.execute("INSERT OR IGNORE INTO bot_deliveries(id,delivery_key,telegram_id,kind,spin_id,available_at) VALUES(?,?,?,?,?,?)", (uuid.uuid4().hex, f"order:{order_id}:{order_status}", uid, "provisioning", order_id, now))
-                profile = db.execute("SELECT settings FROM profiles WHERE user_id=?", (uid,)).fetchone()
-                try:
-                    low_balance_enabled = bool(profile and json.loads(profile['settings']).get('lowBalance') is True)
-                except (ValueError, TypeError, AttributeError):
-                    low_balance_enabled = False
-                if low_balance_enabled and balance - order['price'] < min(plan[2] for plan in PLANS.values()):
-                    db.execute("INSERT OR IGNORE INTO bot_deliveries(id,delivery_key,telegram_id,kind,available_at) VALUES(?,?,?,?,?)", (uuid.uuid4().hex, f"low_balance:{order_id}", uid, "low_balance", now))
+                return {"order":order_response(order),"provisioning":{"status":"failed","lastError":"Демо-сбой выдачи"},"duplicate":False,"demo":demo}
+            result = fulfill_paid_order(db, settings, order, now, demo=demo)
+            if result["status"] == "out_of_stock":
+                return error(409,"out_of_stock","Тариф «Навсегда» закончился; баланс не списан.")
             order = db.execute("SELECT * FROM demo_orders WHERE id=?", (order_id,)).fetchone()
-        return {"order":order_response(order),"provisioning":{"status":"succeeded" if status == "active" else "failed","lastError":None if status == "active" else "Демо-сбой выдачи"},"duplicate":False,"demo":True}
+        return {"order":order_response(order),"provisioning":result,"duplicate":False,"demo":demo}
 
     @app.post("/api/orders/{order_id}/retry")
     async def retry(order_id: str, request: Request):
@@ -233,6 +285,10 @@ def register_orders(app, settings, current_user):
     async def expire(request: Request):
         user, denied = authorize(request)
         if denied: return denied
+        # Expiry simulation is a demo-only scenario; real subscriptions are not
+        # expired by a client request.
+        if not demo_only(user):
+            return error(403,"demo_disabled","Сценарий экспирации доступен только в демо-режиме.")
         uid,now = user["telegram_id"],int(time.time())
         with transaction(settings.database_path) as db:
             db.execute("UPDATE demo_entitlements SET status='expired',expires_at=? WHERE user_id=?", (now,uid))

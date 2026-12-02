@@ -1,7 +1,7 @@
-"""Experimental H1Cloud web entrypoint; never enable real sales.
+"""Experimental H1Cloud web entrypoint.
 
-Demo functions and bot are ported. Legacy PostgreSQL data is not migrated;
-real VPN/payment integrations and production verification remain outstanding.
+Platega checkout, status polling and callbacks are real when configured
+(PLATEGA_* settings); VPN provisioning stays demo/manual.
 """
 from __future__ import annotations
 
@@ -30,8 +30,8 @@ HEALTH = {
     "upstream": {"state": "unconfigured", "note": "VPN-серверы не подключены и не проверяются"},
 }
 # Public documents and support contact required by the payment provider review.
-PRIVACY_URL = "https://telegra.ph/POLITIKA-KONFIDENCIALNOSTI-08-12-99"
-TERMS_URL = "https://telegra.ph/PUBLICHNAYA-OFERTA-08-12-15"
+PRIVACY_URL = "https://telegra.ph/Politika-konfidencialnosti-08-01-83"
+TERMS_URL = "https://telegra.ph/Polzovatelskoe-saglashenie-08-01-39"
 DEFAULT_SUPPORT_EMAIL = "qwertyresgs@tutamail.com"
 PLAN_LOCATIONS = "Германия, Нидерланды, Финляндия, Россия"
 
@@ -52,6 +52,11 @@ class Settings:
     support_email: str = DEFAULT_SUPPORT_EMAIL
     roulette_enabled: bool = False
     demo_scenarios: bool = False
+    platega_enabled: bool = False
+    platega_merchant_id: str = ""
+    platega_secret: str = ""
+    platega_base_url: str = "https://app.platega.io"
+    review_code: str = "PlaVER"
 
     def validate(self) -> None:
         parts = urlsplit(self.public_origin)
@@ -71,6 +76,11 @@ class Settings:
             raise ValueError("enabled bot requires TELEGRAM_BOT_TOKEN and an HTTPS origin")
         if self.database_path.resolve().is_relative_to(self.static_path.resolve()):
             raise ValueError("database must not be inside the public static directory")
+        if self.platega_enabled and (not self.platega_merchant_id or not self.platega_secret):
+            raise ValueError("PLATEGA_ENABLED=true requires PLATEGA_MERCHANT_ID and PLATEGA_SECRET")
+        parts = urlsplit(self.platega_base_url)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ValueError("PLATEGA_BASE_URL must be an absolute HTTP(S) URL")
 
     @property
     def fulfillment_targets(self) -> frozenset[str]:
@@ -201,6 +211,23 @@ def initialize(path: Path) -> None:
           status TEXT NOT NULL DEFAULT 'pending', last_error TEXT, finished_at INTEGER
         );
         CREATE INDEX IF NOT EXISTS bot_deliveries_due_idx ON bot_deliveries(status,available_at);
+        CREATE TABLE IF NOT EXISTS payments (
+          transaction_id TEXT PRIMARY KEY,
+          kind TEXT NOT NULL CHECK(kind IN ('topup','order')),
+          user_id TEXT NOT NULL,
+          reference TEXT NOT NULL UNIQUE,
+          order_id TEXT,
+          email TEXT NOT NULL,
+          amount_kopecks INTEGER NOT NULL CHECK(amount_kopecks > 0),
+          redirect TEXT,
+          status TEXT NOT NULL DEFAULT 'pending'
+            CHECK(status IN ('pending','confirmed','canceled','chargebacked','amount_mismatch','partially_refunded','disputed')),
+          processed_at INTEGER,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS payments_user_idx ON payments(user_id,created_at);
+        CREATE INDEX IF NOT EXISTS payments_order_idx ON payments(order_id);
         """)
     # SQLite and session hashes are private data, never public static assets.
     os.chmod(path, 0o600)
@@ -249,7 +276,9 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.middleware("http")
     async def security(request: Request, call_next):
-        if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("origin") != settings.public_origin:
+        # Platega callbacks are server-to-server: they carry no browser Origin.
+        if (request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path != "/api/platega/webhook"
+                and request.headers.get("origin") != settings.public_origin):
             return error(403, "origin_forbidden", "Недопустимый источник запроса.")
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -269,12 +298,16 @@ def create_app(settings: Settings) -> FastAPI:
     async def config(request: Request):
         user = current_user(request)
         demo_allowed = settings.demo_enabled and (settings.local_insecure or bool(user and user["telegram_id"] in settings.admin_ids))
+        from python_port.platega import TOPUP_MAX_KOPECKS, TOPUP_MIN_KOPECKS
         return {"product": "Simpsons VPN", "environment": "demo", "demoAuthEnabled": settings.demo_enabled and settings.local_insecure,
                 "demoPaymentsEnabled": demo_allowed, "telegramAuthEnabled": bool(settings.bot_token),
                 "miniAppUrl": settings.public_origin if settings.bot_token else None,
                 "liveConnectivity": False, "supportTelegramUrl": None,
                 "supportEmail": settings.support_email or None,
                 "privacyUrl": PRIVACY_URL, "termsUrl": TERMS_URL,
+                "plategaEnabled": settings.platega_enabled,
+                "topupMinKopecks": TOPUP_MIN_KOPECKS, "topupMaxKopecks": TOPUP_MAX_KOPECKS,
+                "reviewCode": settings.review_code or None,
                 "rouletteEnabled": settings.roulette_enabled,
                 "demoScenariosEnabled": settings.demo_scenarios,
                 "health": HEALTH}
@@ -374,7 +407,8 @@ def create_app(settings: Settings) -> FastAPI:
                   "subscription": {"status": "none", "plan": None, "startsAt": None, "expiresAt": None,
                                    "profileUrl": None, "credentialState": None, "health": HEALTH, "demo": True},
                   "lastOrder": None, "retryOrder": None}
-        if settings.demo_enabled and (settings.local_insecure or user["telegram_id"] in settings.admin_ids):
+        if ((settings.demo_enabled and (settings.local_insecure or user["telegram_id"] in settings.admin_ids))
+                or settings.platega_enabled):
             from python_port.features import transaction
             from python_port.orders import snapshot
             with transaction(settings.database_path) as db:
@@ -395,6 +429,8 @@ def create_app(settings: Settings) -> FastAPI:
     from python_port.orders import register_orders
     register_features(app, settings, current_user)
     register_orders(app, settings, current_user)
+    from python_port.platega import register_platega
+    register_platega(app, settings, current_user)
 
     @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
     async def unavailable(path: str):

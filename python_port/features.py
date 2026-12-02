@@ -131,10 +131,10 @@ def register_features(app, settings, current_user):
 
     @app.get("/api/balance")
     async def balance(request: Request):
-        if not settings.demo_enabled: return demo_error()
+        if not (settings.demo_enabled or settings.platega_enabled): return demo_error()
         user, denied = user_or_error(request)
         if denied: return denied
-        if not demo_access(user): return demo_error()
+        if not (demo_access(user) or settings.platega_enabled): return demo_error()
         with closing(connect(settings.database_path)) as db:
             amount = db.execute("SELECT coalesce(sum(amount),0) FROM demo_transactions WHERE user_id=?", (user["telegram_id"],)).fetchone()[0]
             rows = db.execute("SELECT * FROM demo_transactions WHERE user_id=? ORDER BY created_at DESC, rowid DESC LIMIT 100", (user["telegram_id"],)).fetchall()
@@ -142,16 +142,22 @@ def register_features(app, settings, current_user):
 
     @app.post("/api/balance/topup")
     async def topup(request: Request):
-        if not settings.demo_enabled: return demo_error()
+        if not (settings.demo_enabled or settings.platega_enabled): return demo_error()
         user, denied = user_or_error(request)
         if denied: return denied
-        if not demo_access(user): return demo_error()
         body = await limited_json(request)
         key = request.headers.get("idempotency-key", "")
         if not re.fullmatch(r"[A-Za-z0-9_-]{16,80}", key):
             return error(400, "invalid_idempotency_key", "Некорректный ключ запроса.")
-        if not body or type(body.get("amountKopecks")) is not int or not 10000 <= body["amountKopecks"] <= 10000000 or body.get("provider") not in ("platega", "rolly"):
-            return error(400, "invalid_topup", "Выберите систему и сумму от 100 до 100 000 ₽.")
+        provider = body.get("provider") if isinstance(body, dict) else None
+        if provider == "platega" and settings.platega_enabled:
+            # Real checkout: available to every authenticated user, no demo gate.
+            from python_port.platega import start_topup_payment
+            return start_topup_payment(settings, user["telegram_id"],
+                                       body.get("amountKopecks") if isinstance(body, dict) else None, key)
+        if not demo_access(user): return demo_error()
+        if not body or type(body.get("amountKopecks")) is not int or not 10000 <= body["amountKopecks"] <= 1000000 or body.get("provider") not in ("platega", "rolly"):
+            return error(400, "invalid_topup", "Сумма пополнения — от 100 до 10 000 ₽: лимит провайдера на одну операцию.")
         ref = f"topup:{user['telegram_id']}:{key}"
         with transaction(settings.database_path) as db:
             old = db.execute("SELECT amount,provider FROM demo_transactions WHERE reference=?", (ref,)).fetchone()

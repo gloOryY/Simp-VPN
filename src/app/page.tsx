@@ -55,6 +55,10 @@ type AppConfig = {
   supportEmail: string | null;
   privacyUrl: string;
   termsUrl: string;
+  plategaEnabled: boolean;
+  topupMinKopecks: number;
+  topupMaxKopecks: number;
+  reviewCode?: string | null;
   rouletteEnabled: boolean;
   demoScenariosEnabled: boolean;
   health: { ingress: HealthItem; upstream: HealthItem };
@@ -211,6 +215,35 @@ export default function HomePage() {
   const homeBalance = useQuery({ queryKey: ["balance"], queryFn: () => api<{amountKopecks: number; transactions: unknown[]}>("/api/balance"), enabled: sessionQuery.isSuccess });
   const homeReferrals = useQuery({ queryKey: ["referrals"], queryFn: () => api<{referrals: unknown[]}>("/api/referrals"), enabled: sessionQuery.isSuccess });
 
+  const [payNote,setPayNote]=useState("");
+  const [plategaPayId,setPlategaPayId]=useState<string|null>(null);
+  const profileQuery=useQuery({queryKey:["profile"],queryFn:()=>api<{profile:{email:string|null}}>("/api/profile"),enabled:sessionQuery.isSuccess});
+  const checkoutEmail=profileQuery.data?.profile.email ?? null;
+  useEffect(()=>{
+    if(!plategaPayId) return;
+    let cancelled=false;
+    const tick=async()=>{
+      try{
+        const res=await api<{status:string}>(`/api/payments/${plategaPayId}`);
+        if(cancelled) return;
+        if(res.status==="confirmed"||res.status==="canceled"||res.status==="chargebacked"||res.status==="amount_mismatch"){
+          setPlategaPayId(null);
+          await Promise.all([
+            queryClient.invalidateQueries({queryKey:["me"]}),
+            queryClient.invalidateQueries({queryKey:["balance"]}),
+            queryClient.invalidateQueries({queryKey:["orders"]}),
+          ]);
+          if(res.status==="confirmed"){ setPayNote("Платёж подтверждён, заказ обрабатывается."); setView("result"); }
+          else setPayNote(`Платёж завершён со статусом: ${res.status}.`);
+          return;
+        }
+      }catch{ /* keep polling */ }
+      window.setTimeout(tick,4000);
+    };
+    window.setTimeout(tick,2500);
+    return ()=>{cancelled=true;};
+  },[plategaPayId,queryClient,setView]);
+
   const createOrderMutation = useMutation({
     mutationFn: (plan: Plan) => api<{ order: Order }>("/api/orders", {
       method: "POST",
@@ -235,6 +268,20 @@ export default function HomePage() {
       await queryClient.invalidateQueries({ queryKey: ["me"] });
       await queryClient.invalidateQueries({ queryKey: ["balance"] });
     },
+  });
+
+  // Real payment via Platega: create a checkout transaction, open the payment
+  // form and poll the status back here (the webhook is the primary channel).
+  const plategaPayMutation = useMutation({
+    mutationFn: (orderId: string) => api<{pending:boolean;duplicate:boolean;redirect:string|null;transactionId:string}>(
+      `/api/orders/${orderId}/pay`, { method: "POST", body: "{}" }),
+    onSuccess: async (result) => {
+      if(!result.redirect){ setPayNote("Платёж уже обработан: обновите заказ."); return; }
+      window.open(result.redirect,"_blank","noopener,noreferrer");
+      setPayNote("Переходим к оплате… Оставьте окно оплаты открытым.");
+      setPlategaPayId(result.transactionId);
+    },
+    onError: (err) => setPayNote(err instanceof Error ? err.message : "Ошибка платежа"),
   });
 
   const retryMutation = useMutation({
@@ -271,6 +318,7 @@ export default function HomePage() {
   const currentStatus = subscription?.status ?? "none";
   const latestOrder = completedOrder ?? null;
   const canUseDemo = sessionQuery.isSuccess && configQuery.data?.demoPaymentsEnabled === true;
+  const plategaEnabled = sessionQuery.isSuccess && configQuery.data?.plategaEnabled === true;
   const selectedScenarioLabel = useMemo(() => ({
     success: "Оплата прошла",
     cancelled: "Оплата отменена",
@@ -426,7 +474,7 @@ export default function HomePage() {
           </section>
         )}
 
-        {view === "tab" && activeTab === "balance" && <BalanceTab enabled={sessionQuery.isSuccess} demo={configQuery.data?.demoPaymentsEnabled === true} />}
+        {view === "tab" && activeTab === "balance" && <BalanceTab enabled={sessionQuery.isSuccess} demo={configQuery.data?.demoPaymentsEnabled === true} platega={configQuery.data?.plategaEnabled === true} />}
         {view === "tab" && activeTab === "referrals" && <ReferralsTab enabled={sessionQuery.isSuccess} />}
         {view === "tab" && activeTab === "profile" && <ProfileTab enabled={sessionQuery.isSuccess} onSupport={() => goTab("support")} onInfo={() => goTab("info")} onAdmin={adminAccess.data?.admin ? () => goTab("admin") : undefined} />}
         {view === "tab" && activeTab === "admin" && adminAccess.data?.admin && <AdminPanel onBack={() => goTab("profile")} />}
@@ -456,7 +504,7 @@ export default function HomePage() {
           <section className="view-content" aria-labelledby="plans-title">
             <button className="back-link" onClick={() => setView("tab")}><span aria-hidden="true">←</span> Назад</button>
             <div className="page-heading compact-heading"><p className="eyebrow">ВЫБЕРИТЕ СРОК</p><h1 id="plans-title">Тарифы</h1><p>Точная длительность. Цена загружается из каталога сервера.</p></div>
-            <div className="demo-note"><span className="note-icon"><Icon name="spark" size={16} /></span><span>Тарифы-заглушки: реальные платежи и VPN не подключены. Демо-оплата доступна только владельцу при включённом демо.</span></div>
+            <div className="demo-note"><span className="note-icon"><Icon name="spark" size={16} /></span><span>Тарифы: оплата — реальная через Platega; VPN-сеть не подключена, подписки выдаются как демо-инструкция. Демо-оплата доступна только владельцу при включённом демо.</span></div>
             {plansQuery.data?.discount && <div className="roulette-active">Скидка −{plansQuery.data.discount.percent}% на все тарифы · до {formatDate(plansQuery.data.discount.expiresAt)} МСК</div>}
             {plansQuery.isLoading && <LoadingCard label="Загружаем тарифы…" />}
             {plansQuery.isError && <RetryCard label="Не удалось загрузить тарифы." onRetry={() => plansQuery.refetch()} />}
@@ -507,10 +555,20 @@ export default function HomePage() {
               <label className={`scenario-option ${scenario === "amount_mismatch" ? "selected" : ""}`}><input type="radio" name="scenario" value="amount_mismatch" checked={scenario === "amount_mismatch"} onChange={() => setScenario("amount_mismatch")} /><span className="radio-mark" /><span><strong>Несовпадение суммы</strong><small>Заказ должен быть отклонён без доступа</small></span></label>
             </fieldset>}
             {paymentMutation.isError && <div className="inline-error" role="alert">{paymentMutation.error.message} {paymentMutation.error instanceof ApiError && paymentMutation.error.code === "discount_expired" && <button className="text-action" onClick={() => { void plansQuery.refetch(); setView("plans"); }}>Выбрать тариф заново</button>} {paymentMutation.error instanceof ApiError && paymentMutation.error.code === "insufficient_balance" && <button className="text-action" onClick={() => goTab("balance")}>Пополнить баланс</button>}</div>}
-            <button className="button button-primary button-large" disabled={!canUseDemo || !completedOrder || paymentMutation.isPending} onClick={() => completedOrder && paymentMutation.mutate({ orderId: completedOrder.id, selectedScenario: scenario })}>
+            {plategaEnabled && completedOrder && (
+              <>
+                <p className="safe-caption"><Icon name="shield" size={15} />Оплата реального платежа Platega. После подтверждения платежа заказ будет обработан; VPN-сеть не подключена.</p>
+                {!checkoutEmail && <div className="inline-notice">Для платежа нужен email — укажите его в разделе «Профиль» и вернитесь к оформлению.</div>}
+                <button className="button button-primary button-large" disabled={!checkoutEmail || plategaPayMutation.isPending || plategaPayId !== null} onClick={() => completedOrder && plategaPayMutation.mutate(completedOrder.id)}>
+                  {plategaPayMutation.isPending ? <><span className="spinner" />Создаём платёж…</> : <><span>Оплатить Platega</span><Icon name="arrow" size={19} /></>}
+                </button>
+                {payNote && <p className={payNote.startsWith("Платёж подтверждён") ? "success-text" : "inline-error"} role="status">{payNote}</p>}
+              </>
+            )}
+            {!plategaEnabled && <button className="button button-primary button-large" disabled={!canUseDemo || !completedOrder || paymentMutation.isPending} onClick={() => completedOrder && paymentMutation.mutate({ orderId: completedOrder.id, selectedScenario: scenario })}>
               {paymentMutation.isPending ? <><span className="spinner" />Обрабатываем…</> : <><span>{configQuery.data?.demoScenariosEnabled ? `Запустить: ${selectedScenarioLabel}` : "Оплатить"}</span><Icon name="arrow" size={19} /></>}
-            </button>
-            <p className="safe-caption"><Icon name="shield" size={15} />{selectedPlan?.code === "lifetime" ? "После демо-оплаты заказ ждёт ручной обработки; реальные платежи и VPN не подключены." : "Сумма списывается только с демо-баланса; реальных платежей нет."}</p>
+            </button>}
+            {!plategaEnabled && <p className="safe-caption"><Icon name="shield" size={15} />{selectedPlan?.code === "lifetime" ? "После демо-оплаты заказ ждёт ручной обработки; реальные платежи и VPN не подключены." : "Сумма списывается только с демо-баланса; реальных платежей нет."}</p>}
           </section>
         )}
 
@@ -519,7 +577,7 @@ export default function HomePage() {
             <div className={`result-icon ${completedOrder?.status === "provisioning_failed" ? "result-icon-warn" : completedOrder?.status === "cancelled" ? "result-icon-neutral" : ""}`}>
               {completedOrder?.status === "provisioning_failed" ? <Icon name="help" size={28} /> : completedOrder?.status === "cancelled" ? <span>×</span> : <Icon name="check" size={29} />}
             </div>
-            <div className="result-heading"><p className="eyebrow">{configQuery.data?.demoScenariosEnabled ? "ДЕМО-СЦЕНАРИЙ ЗАВЕРШЁН" : "ЗАКАЗ ОБРАБОТАН"}</p><h1 id="result-title">{completedOrder?.status === "provisioned" ? "Доступ оформлен" : completedOrder?.status === "manual_required" ? "Ожидает ручной обработки" : completedOrder?.status === "provisioning_failed" ? "Нужен повтор" : completedOrder?.status === "cancelled" ? "Оплата отменена" : "Сценарий обработан"}</h1><p>{completedOrder?.status === "provisioned" ? "Заказ сохранён, тестовая ссылка создана." : completedOrder?.status === "manual_required" ? "Демо-оплата прошла; заказ ожидает владельца. Реальные VPN и оплата не подключены." : completedOrder?.status === "provisioning_failed" ? "Платёж в демо записан, но шлюз не выдал доступ. Это видно и доступно для повтора." : completedOrder?.status === "cancelled" ? "Платёж не создан, доступ не продлён." : "Сверьте статус заказа ниже."}</p></div>
+            <div className="result-heading"><p className="eyebrow">{configQuery.data?.demoScenariosEnabled ? "ДЕМО-СЦЕНАРИЙ ЗАВЕРШЁН" : "ЗАКАЗ ОБРАБОТАН"}</p><h1 id="result-title">{completedOrder?.status === "provisioned" ? "Доступ оформлен" : completedOrder?.status === "manual_required" ? "Ожидает ручной обработки" : completedOrder?.status === "provisioning_failed" ? "Нужен повтор" : completedOrder?.status === "cancelled" ? "Оплата отменена" : "Сценарий обработан"}</h1><p>{completedOrder?.status === "provisioned" ? "Заказ сохранён, тестовая ссылка создана." : completedOrder?.status === "manual_required" ? "Оплата прошла; заказ ожидает владельца. VPN-сеть не подключена." : completedOrder?.status === "provisioning_failed" ? "Платёж записан, но шлюз не выдал доступ. Это видно и доступно для повтора." : completedOrder?.status === "cancelled" ? "Платёж не создан, доступ не продлён." : "Сверьте статус заказа ниже."}</p></div>
             {completedOrder && <section className="result-order"><div className="summary-line"><span>Номер заказа</span><strong className="reference-code">{completedOrder.reference}</strong></div><div className="summary-line"><span>Срок</span><strong>{completedOrder.plan.code === "lifetime" ? "Навсегда" : `${completedOrder.plan.durationDays} дней`}</strong></div><div className="summary-line"><span>Сумма</span><strong>{formatKopecks(completedOrder.priceKopecks)}</strong></div><div className="summary-line"><span>Состояние</span><strong>{completedOrder.status === "provisioned" ? "Оформлен · демо" : completedOrder.status === "manual_required" ? "Ожидает владельца · демо" : completedOrder.status === "provisioning_failed" ? "Ошибка выдачи" : completedOrder.status === "cancelled" ? "Отменён" : completedOrder.status}</strong></div></section>}
             <DemoBanner />
             {completedOrder?.status === "provisioning_failed" && <button className="button button-secondary button-large" disabled={retryMutation.isPending} onClick={() => retryMutation.mutate(completedOrder.id)}>{retryMutation.isPending ? <><span className="spinner" />Повторяем выдачу…</> : "Повторить выдачу"}</button>}
@@ -545,7 +603,7 @@ export default function HomePage() {
 }
 
 function DemoBanner() {
-  return <div className="demo-banner"><span className="banner-lock"><Icon name="shield" size={16} /></span><span><strong>Демо-режим</strong><small>Сеть не подключена. Это не VPN-доступ.</small></span></div>;
+  return <div className="demo-banner"><span className="banner-lock"><Icon name="shield" size={16} /></span><span><strong>Демо-режим</strong><small>VPN-сеть не подключена; оплата — реальная через Platega.</small></span></div>;
 }
 
 function LoadingCard({ label }: { label: string }) {

@@ -1,4 +1,8 @@
-"""H1Cloud Python launch target, including optional bot. NOT sale-ready."""
+"""H1Cloud Python launch target, including optional bot.
+
+Real Platega payments are active when PLATEGA_ENABLED=true and credentials are
+configured; VPN provisioning remains demo/manual.
+"""
 import argparse
 import os
 from pathlib import Path
@@ -9,7 +13,7 @@ from python_port.app import DEFAULT_SUPPORT_EMAIL, Settings, create_app
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="H1Cloud demo server (real VPN and payments are not connected)")
+    parser = argparse.ArgumentParser(description="H1Cloud server (Platega payments real; VPN provisioning demo/manual)")
     parser.add_argument("--check", action="store_true", help="validate settings and SQLite without starting the server or bot")
     args = parser.parse_args()
     root = Path(__file__).resolve().parent
@@ -31,13 +35,18 @@ def main() -> None:
         support_email=os.environ.get("SUPPORT_EMAIL", "").strip() or DEFAULT_SUPPORT_EMAIL,
         roulette_enabled=os.environ.get("H1_ROULETTE_ENABLED") == "true",
         demo_scenarios=os.environ.get("H1_DEMO_SCENARIOS") == "true",
+        platega_enabled=os.environ.get("PLATEGA_ENABLED") == "true",
+        platega_merchant_id=os.environ.get("PLATEGA_MERCHANT_ID", "").strip(),
+        platega_secret=os.environ.get("PLATEGA_SECRET", "").strip(),
+        platega_base_url=os.environ.get("PLATEGA_BASE_URL", "https://app.platega.io").strip() or "https://app.platega.io",
+        review_code=os.environ.get("PLATEGA_REVIEW_CODE", "PlaVER").strip(),
     )
     port = int(os.environ.get("PORT", "8000"))
     if not 1 <= port <= 65535:
         raise ValueError("PORT must be between 1 and 65535")
     app = create_app(settings)
     if args.check:
-        print("Configuration, static frontend and SQLite initialization passed. Telegram, HTTPS proxy and H1Cloud were NOT tested. Real VPN and payments are NOT connected.")
+        print("Configuration, static frontend and SQLite initialization passed. Telegram, HTTPS proxy and H1Cloud were NOT tested. Platega payments are active only when PLATEGA_ENABLED=true; VPN provisioning stays demo/manual.")
         return
     # Avoid access logs containing secret subscription paths or other URL tokens.
     # The local demo must not be reachable from the network.
