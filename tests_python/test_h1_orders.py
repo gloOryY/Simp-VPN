@@ -42,7 +42,7 @@ class OrdersTests(unittest.TestCase):
                 finally:c.close()
             result=list(pool.map(pay,range(2)))
         self.assertEqual(sorted(r["duplicate"] for r in result), [False,True])
-        self.assertEqual(self.client.get("/api/balance").json()["amountKopecks"],70100)
+        self.assertEqual(self.client.get("/api/balance").json()["amountKopecks"],91000)
         first=self.client.get('/api/me').json()['subscription']
         self.assertEqual(first['status'],'active'); original=first['profileUrl']
         self.assertIn('не содержит рабочих ключей', self.client.get(original).text)

@@ -125,7 +125,7 @@ class MessagingTests(unittest.TestCase):
         profile=self.client.get('/api/profile').json(); self.assertTrue(profile['notificationCapabilities']['expiryReminder'])
         prefs=profile['profile']['notificationSettings']; prefs['lowBalance']=True
         self.client.put('/api/profile',json={'notificationSettings':prefs},headers=self.h)
-        self.client.post('/api/balance/topup',json={'amountKopecks':30000,'provider':'platega'},headers={**self.h,'Idempotency-Key':'lowbalancefund000'})
+        self.client.post('/api/balance/topup',json={'amountKopecks':10000,'provider':'platega'},headers={**self.h,'Idempotency-Key':'lowbalancefund000'})
         order=self.client.post('/api/orders',json={'planCode':'30-days'},headers=self.h).json()['order']
         for _ in range(2): self.client.post(f"/api/orders/{order['id']}/demo-pay",json={'scenario':'success'},headers=self.h)
         with closing(connect(self.settings.database_path)) as db:
@@ -138,7 +138,7 @@ class MessagingTests(unittest.TestCase):
         self.assertNotIn('Демо-баланса',sent[0]['text'])
         prefs['lowBalance']=True
         self.client.put('/api/profile',json={'notificationSettings':prefs},headers=self.h)
-        self.client.post('/api/balance/topup',json={'amountKopecks':30000,'provider':'platega'},headers={**self.h,'Idempotency-Key':'lowbalancefund001'})
+        self.client.post('/api/balance/topup',json={'amountKopecks':10000,'provider':'platega'},headers={**self.h,'Idempotency-Key':'lowbalancefund001'})
         another=self.client.post('/api/orders',json={'planCode':'30-days'},headers=self.h).json()['order']
         self.client.post(f"/api/orders/{another['id']}/demo-pay",json={'scenario':'success'},headers=self.h)
         sent=[]

@@ -160,6 +160,13 @@ def initialize(path: Path) -> None:
           starts_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
         );
         CREATE TABLE IF NOT EXISTS demo_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS plan_inventory (
+          plan_code TEXT PRIMARY KEY, available INTEGER NOT NULL CHECK(available >= 0)
+        );
+        CREATE TABLE IF NOT EXISTS inventory_commands (
+          chat_id TEXT NOT NULL, message_id INTEGER NOT NULL, quantity INTEGER NOT NULL,
+          created_at INTEGER NOT NULL, PRIMARY KEY(chat_id, message_id)
+        );
         CREATE TABLE IF NOT EXISTS bot_chats (
           telegram_id TEXT PRIMARY KEY, ads_enabled INTEGER NOT NULL DEFAULT 1,
           reminders_enabled INTEGER NOT NULL DEFAULT 1, blocked INTEGER NOT NULL DEFAULT 0,
@@ -263,11 +270,20 @@ def create_app(settings: Settings) -> FastAPI:
             from python_port.features import active_discount
             with closing(connect(settings.database_path)) as conn:
                 discount = active_discount(conn, user["telegram_id"], int(time.time()))
-        return {"currency": "RUB", "discount": discount, "plans": [
-            {"id": f"demo-{days}", "code": f"{days}-days", "title": f"{days} дней", "durationDays": days,
-             "originalPriceKopecks": price,
-             "priceKopecks": price * (100 - discount["percent"]) // 100 if discount else price}
-            for days, price in ((30, 29900), (60, 49900), (90, 69900))]}
+        from python_port.orders import PLANS, LIFETIME_CODE, LIFETIME_PRICE
+        with closing(connect(settings.database_path)) as conn:
+            inventory = conn.execute("SELECT available FROM plan_inventory WHERE plan_code=?", (LIFETIME_CODE,)).fetchone()
+        available = inventory["available"] if inventory else 0
+        plans = [{"id": f"demo-{days}", "code": code, "title": title, "durationDays": days,
+                  "originalPriceKopecks": price,
+                  "priceKopecks": price * (100 - discount["percent"]) // 100 if discount else price}
+                 for code, (title, days, price) in PLANS.items()]
+        if available > 0:
+            plans.append({"id": "lifetime", "code": LIFETIME_CODE, "title": "Навсегда", "durationDays": None,
+                          "originalPriceKopecks": LIFETIME_PRICE,
+                          "priceKopecks": LIFETIME_PRICE * (100 - discount["percent"]) // 100 if discount else LIFETIME_PRICE,
+                          "available": available, "manualFulfillment": True})
+        return {"currency": "RUB", "discount": discount, "plans": plans}
 
     @app.post("/api/auth/telegram")
     async def login(request: Request):

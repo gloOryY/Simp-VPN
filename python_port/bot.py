@@ -80,6 +80,34 @@ def process_message(database_path: Path, message: dict, origin: str, admin_ids: 
     record_referral_claim(database_path, message)
     with transaction(database_path) as db:
         db.execute("INSERT INTO bot_chats(telegram_id,created_at,updated_at) VALUES(?,?,?) ON CONFLICT(telegram_id) DO UPDATE SET blocked=0,updated_at=excluded.updated_at", (uid,now,now))
+        if command == '/lifetime_done':
+            if not is_admin: return chat_id, 'Команда недоступна.', None
+            parts = text.strip().split()
+            if len(parts) != 2 or not re.fullmatch(r'NL-[A-F0-9]{12}', parts[1]):
+                return chat_id, 'Укажите номер демо-заказа: /lifetime_done NL-...', None
+            changed = db.execute("UPDATE demo_orders SET status='manual_completed',completed_at=? WHERE reference=? AND plan_code='lifetime' AND status='manual_required'", (now,parts[1])).rowcount
+            if not changed: return chat_id, 'Ожидающий демо-заказ не найден или уже обработан.', None
+            db.execute("INSERT INTO audit_events VALUES(?,?,?,?,?)", (uuid.uuid4().hex,uid,'demo_lifetime_manual_completed',parts[1],now))
+            return chat_id, 'Демо-заказ отмечен обработанным. Реальные VPN и оплата не подключены.', None
+        if command == '/lifetime_orders':
+            if not is_admin: return chat_id, 'Команда недоступна.', None
+            rows = db.execute("SELECT reference,user_id FROM demo_orders WHERE plan_code='lifetime' AND status='manual_required' ORDER BY created_at DESC LIMIT 20").fetchall()
+            if not rows: return chat_id, 'Демо-заказов «Навсегда» в ожидании нет.', None
+            return chat_id, 'Демо-заказы на ручную обработку (последние 20):\n' + '\n'.join(f"{r['reference']} — клиент {r['user_id']}" for r in rows), None
+        if command in ("/add_lifetime", "/добавитьтарифнавсегда"):
+            if not is_admin: return chat_id, "Команда недоступна.", None
+            parts = text.strip().split()
+            if len(parts) != 2 or not re.fullmatch(r"[1-9][0-9]{0,3}", parts[1]) or int(parts[1]) > 1000:
+                return chat_id, "Укажите количество от 1 до 1000: /add_lifetime 1", None
+            if type(message.get('message_id')) is not int or message['message_id'] <= 0:
+                return chat_id, "Не удалось проверить сообщение. Отправьте команду заново.", None
+            quantity = int(parts[1])
+            inserted = db.execute("INSERT OR IGNORE INTO inventory_commands VALUES(?,?,?,?)", (uid,message['message_id'],quantity,now)).rowcount
+            if inserted:
+                db.execute("INSERT INTO plan_inventory(plan_code,available) VALUES('lifetime',?) ON CONFLICT(plan_code) DO UPDATE SET available=available+excluded.available", (quantity,))
+                db.execute("INSERT INTO audit_events VALUES(?,?,?,?,?)", (uuid.uuid4().hex,uid,'lifetime_stock_added',str(quantity),now))
+            available = db.execute("SELECT available FROM plan_inventory WHERE plan_code='lifetime'").fetchone()
+            return chat_id, f"Тариф «Навсегда»: в наличии {available['available'] if available else 0}. " + ("Добавлено." if inserted else "Команда уже обработана.") + " Это каталог-заглушка: оплата и выдача не подключены.", None
         if command in ("/ads", "/stopads", "/reminders_on", "/reminders_off"):
             is_ads = command in ("/ads", "/stopads")
             enabled = command in ("/ads", "/reminders_on")

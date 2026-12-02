@@ -17,7 +17,10 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from python_port.app import HEALTH, connect, error, limited_json
 from python_port.features import active_discount, iso, transaction
 
-PLANS = {"30-days": ("30 дней", 30, 29900), "60-days": ("60 дней", 60, 49900), "90-days": ("90 дней", 90, 69900)}
+PLANS = {"30-days": ("30 дней", 30, 9000), "60-days": ("60 дней", 60, 18000), "90-days": ("90 дней", 90, 27000)}
+# Catalog-only: no real payment, purchase or automatic VPN credential exists.
+LIFETIME_CODE = "lifetime"
+LIFETIME_PRICE = 110000
 
 
 def make_token(db, uid: str, version: int) -> str:
@@ -78,7 +81,7 @@ def register_orders(app, settings, current_user):
         if denied: return denied
         body = await limited_json(request)
         plan_code = body.get("planCode") if body else None
-        if not isinstance(plan_code,str) or plan_code not in PLANS:
+        if not isinstance(plan_code,str) or (plan_code not in PLANS and plan_code != LIFETIME_CODE):
             return error(400,"invalid_plan","Выберите тариф из каталога.")
         key = request.headers.get("idempotency-key", "")
         if key and not re.fullmatch(r"[A-Za-z0-9_-]{16,80}", key):
@@ -90,7 +93,13 @@ def register_orders(app, settings, current_user):
                 if old:
                     if old["plan_code"] != plan_code: return error(409,"idempotency_conflict","Ключ уже использован с другим тарифом.")
                     return {"order":order_response(old),"duplicate":True}
-            title,days,price = PLANS[plan_code]
+            if plan_code == LIFETIME_CODE:
+                stock = db.execute("SELECT available FROM plan_inventory WHERE plan_code=?", (LIFETIME_CODE,)).fetchone()
+                if not stock or stock['available'] <= 0:
+                    return error(409,"out_of_stock","Тарифа «Навсегда» нет в наличии.")
+                title,days,price = "Навсегда", 0, LIFETIME_PRICE
+            else:
+                title,days,price = PLANS[plan_code]
             discount = active_discount(db,uid,now)
             percentage = discount["percent"] if discount else 0
             # Get the deadline from its ISO representation so the snapshot remains absolute.
@@ -136,6 +145,19 @@ def register_orders(app, settings, current_user):
                 return error(409,"discount_expired","Срок скидки закончился. Выберите тариф заново.")
             balance = db.execute("SELECT coalesce(sum(amount),0) FROM demo_transactions WHERE user_id=?", (uid,)).fetchone()[0]
             if balance < order["price"]: return error(409,"insufficient_balance","Недостаточно средств на демо-балансе.")
+            if order['plan_code'] == LIFETIME_CODE:
+                if scenario == 'provisioning_failure':
+                    return error(400,'invalid_scenario','Для ручной выдачи используйте сценарий успешной оплаты.')
+                claimed = db.execute("UPDATE plan_inventory SET available=available-1 WHERE plan_code=? AND available>0", (LIFETIME_CODE,)).rowcount
+                if not claimed:
+                    return error(409,'out_of_stock','Тариф «Навсегда» закончился; демо-баланс не списан.')
+                db.execute("INSERT INTO demo_transactions VALUES(?,?,?,?,?,?,?)", (uuid.uuid4().hex,uid,-order['price'],'Демо-покупка: ручная выдача',f'purchase:{order_id}','demo',now))
+                db.execute("UPDATE demo_orders SET status='manual_required',paid_at=? WHERE id=?", (now,order_id))
+                db.execute("INSERT INTO audit_events VALUES(?,?,?,?,?)", (uuid.uuid4().hex,uid,'demo_lifetime_manual_required',order['reference'],now))
+                for admin_id in settings.admin_ids:
+                    db.execute("INSERT OR IGNORE INTO bot_deliveries(id,delivery_key,telegram_id,kind,spin_id,available_at) VALUES(?,?,?,?,?,?)", (uuid.uuid4().hex, f'manual_lifetime:{order_id}:{admin_id}',admin_id,'manual_lifetime',order_id,now))
+                order = db.execute("SELECT * FROM demo_orders WHERE id=?", (order_id,)).fetchone()
+                return {"order":order_response(order),"provisioning":{"status":"manual_required","lastError":None},"duplicate":False,"demo":True}
             db.execute("INSERT INTO demo_transactions VALUES(?,?,?,?,?,?,?)", (uuid.uuid4().hex,uid,-order["price"],"Демо-покупка подписки",f"purchase:{order_id}","demo",now))
             current = db.execute("SELECT * FROM demo_entitlements WHERE user_id=?", (uid,)).fetchone()
             starts = max(now,current["expires_at"]) if current else now

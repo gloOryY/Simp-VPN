@@ -83,6 +83,13 @@ def process_one(settings, sender=call_telegram, now: int | None = None) -> bool:
             skip = not settings.demo_enabled or not chat["reminders_enabled"] or not latest or latest["id"] != item["spin_id"]
             payload = {"chat_id":item["telegram_id"],"text":"🎰 Доступна бесплатная демо-прокрутка рулетки! Откройте мини-апп.","reply_markup":{"inline_keyboard":[[{"text":"Открыть мини-апп","web_app":{"url":settings.public_origin}}]]}}
             method = "sendMessage"
+        elif not skip and item["kind"] == "manual_lifetime":
+            order = db.execute("SELECT reference,user_id,status FROM demo_orders WHERE id=? AND plan_code='lifetime'", (item['spin_id'],)).fetchone()
+            skip = (not settings.demo_enabled or item['telegram_id'] not in settings.admin_ids
+                    or not order or order['status'] != 'manual_required')
+            if not skip:
+                payload = {"chat_id":item['telegram_id'], "text":f"ДЕМО-заказ {order['reference']}: тариф «Навсегда» ожидает ручной обработки. Клиент: {order['user_id']}. Реальные оплата и VPN не подключены."}
+                method = "sendMessage"
         elif not skip and item["kind"] == "expiry":
             ent = db.execute("SELECT expires_at,status FROM demo_entitlements WHERE user_id=?", (item["telegram_id"],)).fetchone()
             days = prefs.get('expiryDays', 3)
