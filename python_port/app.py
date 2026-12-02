@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 from python_port.telegram_auth import verify_init_data
@@ -26,12 +26,14 @@ from python_port.telegram_auth import verify_init_data
 COOKIE = "nightlink_session"
 SESSION_SECONDS = 30 * 86400
 HEALTH = {
-    "ingress": {"state": "unconfigured", "note": "Панель управления не подключена"},
-    "upstream": {"state": "unconfigured", "note": "VPN-серверы не подключены и не проверяются"},
+    "ingress": {"state": "unconfigured", "note": "Панель управления: требуется настройка"},
+    "upstream": {"state": "unconfigured", "note": "VPN-сеть: требуется настройка и проверка"},
 }
 # Public documents and support contact required by the payment provider review.
-PRIVACY_URL = "https://telegra.ph/Politika-konfidencialnosti-08-01-83"
-TERMS_URL = "https://telegra.ph/Polzovatelskoe-saglashenie-08-01-39"
+# The documents are hosted by the service itself (always available to users)
+# with the project's actual data, prices and current date.
+PRIVACY_URL = "/docs/privacy"
+TERMS_URL = "/docs/terms"
 DEFAULT_SUPPORT_EMAIL = "qwertyresgs@tutamail.com"
 PLAN_LOCATIONS = "Германия, Нидерланды, Финляндия, Россия"
 
@@ -299,7 +301,7 @@ def create_app(settings: Settings) -> FastAPI:
         user = current_user(request)
         demo_allowed = settings.demo_enabled and (settings.local_insecure or bool(user and user["telegram_id"] in settings.admin_ids))
         from python_port.platega import TOPUP_MAX_KOPECKS, TOPUP_MIN_KOPECKS
-        return {"product": "Simpsons VPN", "environment": "demo", "demoAuthEnabled": settings.demo_enabled and settings.local_insecure,
+        return {"product": "Simpsons VPN", "environment": "production", "demoAuthEnabled": settings.demo_enabled and settings.local_insecure,
                 "demoPaymentsEnabled": demo_allowed, "telegramAuthEnabled": bool(settings.bot_token),
                 "miniAppUrl": settings.public_origin if settings.bot_token else None,
                 "liveConnectivity": False, "supportTelegramUrl": None,
@@ -311,6 +313,17 @@ def create_app(settings: Settings) -> FastAPI:
                 "rouletteEnabled": settings.roulette_enabled,
                 "demoScenariosEnabled": settings.demo_scenarios,
                 "health": HEALTH}
+
+    @app.get("/docs/terms")
+    async def docs_terms():
+        # Hosted by the service itself: always available to users (bank review).
+        from python_port.docs import terms_html
+        return HTMLResponse(terms_html(), headers={"Cache-Control": "no-store"})
+
+    @app.get("/docs/privacy")
+    async def docs_privacy():
+        from python_port.docs import privacy_html
+        return HTMLResponse(privacy_html(), headers={"Cache-Control": "no-store"})
 
     @app.get("/api/health")
     async def health():
@@ -439,7 +452,7 @@ def create_app(settings: Settings) -> FastAPI:
     @app.get("/sub/{token}")
     async def subscription(token: str):
         if not settings.demo_enabled:
-            return PlainTextResponse("# Реальный VPN не подключён.\n", status_code=503, headers={"Cache-Control": "no-store"})
+            return PlainTextResponse("# Профиль подписки недоступен.\n", status_code=503, headers={"Cache-Control": "no-store"})
         from python_port.orders import public_profile
         with closing(connect(settings.database_path)) as db:
             return public_profile(db,token,int(time.time()))

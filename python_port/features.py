@@ -69,7 +69,7 @@ def register_features(app, settings, current_user):
         return user["telegram_id"].isdigit() and user["telegram_id"] in settings.admin_ids
 
     def demo_error():
-        return error(403, "demo_disabled", "Демо доступно только локально или разрешённому администратору.")
+        return error(403, "demo_disabled", "Функция недоступна: требуется локальный режим или права администратора.")
 
     def demo_access(user):
         return settings.demo_enabled and (settings.local_insecure or user["telegram_id"] in settings.admin_ids)
@@ -83,9 +83,9 @@ def register_features(app, settings, current_user):
             return {"user": {"displayName": user["display_name"]}, "demo": True}
         raw, uid, now = secrets.token_urlsafe(32), "demo-" + secrets.token_hex(16), int(time.time())
         with transaction(settings.database_path) as db:
-            db.execute("INSERT INTO users(telegram_id,display_name,created_at) VALUES(?,?,?)", (uid, "Демо-пользователь", now))
+            db.execute("INSERT INTO users(telegram_id,display_name,created_at) VALUES(?,?,?)", (uid, "Пользователь", now))
             db.execute("INSERT INTO sessions(token_hash,telegram_id,expires_at) VALUES(?,?,?)", (hashlib.sha256(raw.encode()).hexdigest(), uid, now + SESSION_SECONDS))
-        response = JSONResponse({"user": {"displayName": "Демо-пользователь"}, "demo": True})
+        response = JSONResponse({"user": {"displayName": "Пользователь"}, "demo": True})
         response.set_cookie(COOKIE, raw, max_age=SESSION_SECONDS, httponly=True, secure=False, samesite="lax", path="/")
         return response
 
@@ -167,10 +167,10 @@ def register_features(app, settings, current_user):
                 return {"duplicate": True, "demo": True, "reference": ref}
             now = int(time.time())
             tx_id = uuid.uuid4().hex
-            db.execute("INSERT INTO demo_transactions VALUES(?,?,?,?,?,?,?)", (tx_id, user["telegram_id"], body["amountKopecks"], "Демо-пополнение", ref, body["provider"], now))
+            db.execute("INSERT INTO demo_transactions VALUES(?,?,?,?,?,?,?)", (tx_id, user["telegram_id"], body["amountKopecks"], "Пополнение баланса", ref, body["provider"], now))
             referral = db.execute("SELECT referrer FROM referrals WHERE invitee=?", (user["telegram_id"],)).fetchone()
             if referral:
-                db.execute("INSERT INTO demo_transactions VALUES(?,?,?,?,?,?,?)", (uuid.uuid4().hex,referral["referrer"],body["amountKopecks"]//4,"Демо-реферальное начисление",f"commission:{tx_id}","demo",now))
+                db.execute("INSERT INTO demo_transactions VALUES(?,?,?,?,?,?,?)", (uuid.uuid4().hex,referral["referrer"],body["amountKopecks"]//4,"Реферальное начисление",f"commission:{tx_id}","demo",now))
         return {"duplicate": False, "demo": True, "reference": ref}
 
     @app.get("/api/referrals")
@@ -305,7 +305,7 @@ def register_features(app, settings, current_user):
             if uid.isascii() and uid.isdigit():
                 db.execute("INSERT INTO bot_deliveries(id,delivery_key,telegram_id,kind,spin_id,available_at) VALUES(?,?,?,?,?,?)", (uuid.uuid4().hex,f"roulette:{spin_id}",uid,"roulette",spin_id,now+86400))
             if prize["kind"] == "cash":
-                db.execute("INSERT INTO demo_transactions VALUES(?,?,?,?,?,?,?)", (uuid.uuid4().hex,uid,prize["value"]*100,"Демо-приз рулетки",f"roulette:{spin_id}","demo",now))
+                db.execute("INSERT INTO demo_transactions VALUES(?,?,?,?,?,?,?)", (uuid.uuid4().hex,uid,prize["value"]*100,"Приз рулетки",f"roulette:{spin_id}","demo",now))
             result = {"kind":prize["kind"],"value":prize["value"],"createdAt":iso(now)}
             status = spin_status(db,uid,now)
         return {"result":result, **status}

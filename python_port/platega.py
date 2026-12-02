@@ -223,7 +223,7 @@ def start_topup_payment(settings, uid: str, amount_kopecks, key: str):
     if type(amount_kopecks) is not int or not TOPUP_MIN_KOPECKS <= amount_kopecks <= TOPUP_MAX_KOPECKS:
         return error(400, "invalid_topup", "Сумма пополнения — от 100 до 10 000 ₽: лимит провайдера на одну операцию.")
     if uid.startswith("demo-"):
-        return error(403, "demo_user", "Реальная оплата недоступна в демо-сессии.")
+        return error(403, "demo_user", "Платёж недоступен в этой сессии.")
     created: dict | None = None
     try:
         with transaction(settings.database_path) as db:
@@ -268,7 +268,7 @@ def start_topup_payment(settings, uid: str, amount_kopecks, key: str):
 def start_order_payment(settings, uid: str, order):
     """Create a real checkout transaction for a pending order."""
     if uid.startswith("demo-"):
-        return error(403, "demo_user", "Реальная оплата недоступна в демо-сессии.")
+        return error(403, "demo_user", "Платёж недоступен в этой сессии.")
     if order["status"] != "pending":
         return {"redirect": None, "transactionId": None, "duplicate": True, "orderStatus": order["status"]}
     if order["price"] > ORDER_MAX_KOPECKS:

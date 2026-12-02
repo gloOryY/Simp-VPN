@@ -139,7 +139,7 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual(admin.post(f"/api/orders/{order['id']}/demo-pay",json={'scenario':'success'},headers={'origin':origin}).status_code,200)
         url = admin.get('/api/me/subscription').json()['profileUrl']
         # Like a real subscription link, the demo URL is bearer access, not session access.
-        self.assertIn('Реальный VPN не подключён', a.get(url).text)
+        self.assertIn('ключи подключения не хранятся', a.get(url).text)
         rotated = admin.post('/api/me/subscription/rotate-url',headers={'origin':origin}).json()['profileUrl']
         self.assertEqual(a.get(url).status_code,404)
         self.assertEqual(a.get(rotated).status_code,200)

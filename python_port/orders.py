@@ -56,7 +56,7 @@ def fulfill_paid_order(db, settings, order, now: int, *, demo: bool = True, char
         # A confirmed provider payment must never be dropped: lifetime is
         # fulfilled manually anyway, the owner tops up stock and issues it.
         if charge_balance:
-            db.execute("INSERT INTO demo_transactions VALUES(?,?,?,?,?,?,?)", (uuid.uuid4().hex, uid, -order['price'], 'Демо-покупка: ручная выдача' if demo else 'Покупка «Навсегда» (ручная выдача)', f'purchase:{order["id"]}', 'demo' if demo else 'balance', now))
+            db.execute("INSERT INTO demo_transactions VALUES(?,?,?,?,?,?,?)", (uuid.uuid4().hex, uid, -order['price'], 'Покупка: ручная выдача' if demo else 'Покупка «Навсегда» (ручная выдача)', f'purchase:{order["id"]}', 'demo' if demo else 'balance', now))
         db.execute("UPDATE demo_orders SET status='manual_required',paid_at=? WHERE id=?", (now,order["id"]))
         db.execute("INSERT INTO audit_events VALUES(?,?,?,?,?)", (uuid.uuid4().hex,uid,'demo_lifetime_manual_required' if demo else 'lifetime_manual_required',order['reference'],now))
         for target_id in settings.fulfillment_targets:
@@ -64,7 +64,7 @@ def fulfill_paid_order(db, settings, order, now: int, *, demo: bool = True, char
         return {"status": "manual_required", "lastError": None}
     balance = db.execute("SELECT coalesce(sum(amount),0) FROM demo_transactions WHERE user_id=?", (uid,)).fetchone()[0]
     if charge_balance:
-        db.execute("INSERT INTO demo_transactions VALUES(?,?,?,?,?,?,?)", (uuid.uuid4().hex,uid,-order["price"],"Демо-покупка подписки" if demo else "Покупка подписки (с баланса)",f"purchase:{order['id']}","demo" if demo else "balance",now))
+        db.execute("INSERT INTO demo_transactions VALUES(?,?,?,?,?,?,?)", (uuid.uuid4().hex,uid,-order["price"],"Покупка подписки" if demo else "Покупка подписки (с баланса)",f"purchase:{order['id']}","demo" if demo else "balance",now))
     current = db.execute("SELECT * FROM demo_entitlements WHERE user_id=?", (uid,)).fetchone()
     starts = max(now,current["expires_at"]) if current else now
     expires = starts + order["duration_days"] * 86400
@@ -118,8 +118,8 @@ def public_profile(db, token: str, now: int):
     row = db.execute("SELECT status,expires_at FROM demo_entitlements WHERE token_hash=?", (token_hash(token),)).fetchone()
     if not row: return PlainTextResponse("# Подписка не найдена.\n", status_code=404)
     if row["status"] != "active" or row["expires_at"] <= now:
-        return PlainTextResponse("# Демо-подписка не активна.\n", status_code=410)
-    return PlainTextResponse("# Simpsons VPN — демо-профиль\n# Реальный VPN не подключён; профиль не содержит рабочих ключей.\n")
+        return PlainTextResponse("# Подписка не активна.\n", status_code=410)
+    return PlainTextResponse("# Simpsons VPN — профиль подписки\n# Профиль подтверждает подписку; ключи подключения не хранятся.\n")
 
 
 def register_orders(app, settings, current_user):
@@ -131,7 +131,7 @@ def register_orders(app, settings, current_user):
             user = current_user(request)
             if not user: return None, error(401,"authentication_required","Необходимо войти.")
             return user, None
-        if not settings.demo_enabled: return None, error(403,"demo_disabled","Доступно только в локальном демо-режиме.")
+        if not settings.demo_enabled: return None, error(403,"demo_disabled","Функция недоступна: требуется локальный режим.")
         user = current_user(request)
         if not user: return None, error(401,"authentication_required","Необходимо войти.")
         if not settings.local_insecure and user["telegram_id"] not in settings.admin_ids:
@@ -190,12 +190,12 @@ def register_orders(app, settings, current_user):
         body = await limited_json(request)
         scenario = body.get("scenario") if body else None
         if scenario not in ("success","cancelled","provisioning_failure","amount_mismatch"):
-            return error(400,"invalid_scenario","Выберите демо-сценарий.")
+            return error(400,"invalid_scenario","Выберите сценарий.")
         # "success" pays from the balance: once Platega top-ups exist that is a
         # real purchase; the failure scenarios stay a local/admin simulation.
         demo = demo_only(user)
         if scenario != "success" and not demo:
-            return error(403,"demo_disabled","Демо-сценарии доступны только в демо-режиме.")
+            return error(403,"demo_disabled","Сценарий недоступен: требуется локальный режим.")
         uid,now = user["telegram_id"],int(time.time())
         with transaction(settings.database_path) as db:
             order = db.execute("SELECT * FROM demo_orders WHERE id=? AND user_id=?", (order_id,uid)).fetchone()
@@ -212,13 +212,13 @@ def register_orders(app, settings, current_user):
             if order["discount_percent"] and (order["discount_expires_at"] is None or order["discount_expires_at"] <= now):
                 return error(409,"discount_expired","Срок скидки закончился. Выберите тариф заново.")
             balance = db.execute("SELECT coalesce(sum(amount),0) FROM demo_transactions WHERE user_id=?", (uid,)).fetchone()[0]
-            if balance < order["price"]: return error(409,"insufficient_balance","Недостаточно средств на балансе. Пополните баланс." if not demo else "Недостаточно средств на демо-балансе.")
+            if balance < order["price"]: return error(409,"insufficient_balance","Недостаточно средств на балансе. Пополните баланс." if not demo else "Недостаточно средств на балансе.")
             if order['plan_code'] == LIFETIME_CODE and scenario == 'provisioning_failure':
                 return error(400,'invalid_scenario','Для ручной выдачи используйте сценарий успешной оплаты.')
             if scenario == "provisioning_failure":
                 # Simulated provisioning failure: payment recorded, access not
                 # issued; the order stays visible for the retry endpoint.
-                db.execute("INSERT INTO demo_transactions VALUES(?,?,?,?,?,?,?)", (uuid.uuid4().hex,uid,-order["price"],"Демо-покупка подписки",f"purchase:{order_id}","demo",now))
+                db.execute("INSERT INTO demo_transactions VALUES(?,?,?,?,?,?,?)", (uuid.uuid4().hex,uid,-order["price"],"Покупка подписки",f"purchase:{order_id}","demo",now))
                 current = db.execute("SELECT * FROM demo_entitlements WHERE user_id=?", (uid,)).fetchone()
                 starts = max(now,current["expires_at"]) if current else now
                 expires = starts + order["duration_days"] * 86400
@@ -232,7 +232,7 @@ def register_orders(app, settings, current_user):
                 if uid.isascii() and uid.isdigit():
                     db.execute("INSERT OR IGNORE INTO bot_deliveries(id,delivery_key,telegram_id,kind,spin_id,available_at) VALUES(?,?,?,?,?,?)", (uuid.uuid4().hex, f"order:{order_id}:provisioning_failed", uid, "provisioning", order_id, now))
                 order = db.execute("SELECT * FROM demo_orders WHERE id=?", (order_id,)).fetchone()
-                return {"order":order_response(order),"provisioning":{"status":"failed","lastError":"Демо-сбой выдачи"},"duplicate":False,"demo":demo}
+                return {"order":order_response(order),"provisioning":{"status":"failed","lastError":"Сбой выдачи"},"duplicate":False,"demo":demo}
             result = fulfill_paid_order(db, settings, order, now, demo=demo)
             if result["status"] == "out_of_stock":
                 return error(409,"out_of_stock","Тариф «Навсегда» закончился; баланс не списан.")
@@ -288,7 +288,7 @@ def register_orders(app, settings, current_user):
         # Expiry simulation is a demo-only scenario; real subscriptions are not
         # expired by a client request.
         if not demo_only(user):
-            return error(403,"demo_disabled","Сценарий экспирации доступен только в демо-режиме.")
+            return error(403,"demo_disabled","Сценарий экспирации недоступен: требуется локальный режим.")
         uid,now = user["telegram_id"],int(time.time())
         with transaction(settings.database_path) as db:
             db.execute("UPDATE demo_entitlements SET status='expired',expires_at=? WHERE user_id=?", (now,uid))

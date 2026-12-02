@@ -45,7 +45,7 @@ class OrdersTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/balance").json()["amountKopecks"],91000)
         first=self.client.get('/api/me').json()['subscription']
         self.assertEqual(first['status'],'active'); original=first['profileUrl']
-        self.assertIn('не содержит рабочих ключей', self.client.get(original).text)
+        self.assertIn('ключи подключения не хранятся', self.client.get(original).text)
         renewal=self.create_order('order_request_456789')
         self.client.post(f"/api/orders/{renewal['id']}/demo-pay",json={'scenario':'success'},headers=self.headers)
         second=self.client.get('/api/me').json()['subscription']

@@ -75,13 +75,13 @@ def process_one(settings, sender=call_telegram, now: int | None = None) -> bool:
         elif not skip and item["kind"] == "provisioning":
             skip = not settings.demo_enabled
             failed = item["delivery_key"].endswith(":provisioning_failed")
-            text = "Демо-заказ обработан с ошибкой. Откройте приложение для повтора." if failed else "Демо-заказ обработан. Реальный VPN не подключён."
+            text = "Заказ обработан с ошибкой. Откройте приложение для повтора." if failed else "Заказ обработан."
             payload = {"chat_id":item["telegram_id"],"text":text,"reply_markup":{"inline_keyboard":[[{"text":"Открыть мини-апп","web_app":{"url":settings.public_origin}}]]}}
             method = "sendMessage"
         elif not skip and item["kind"] == "roulette":
             latest = db.execute("SELECT id FROM demo_spins WHERE user_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1", (item["telegram_id"],)).fetchone()
             skip = not settings.demo_enabled or not settings.roulette_enabled or not chat["reminders_enabled"] or not latest or latest["id"] != item["spin_id"]
-            payload = {"chat_id":item["telegram_id"],"text":"🎰 Доступна бесплатная демо-прокрутка рулетки! Откройте мини-апп.","reply_markup":{"inline_keyboard":[[{"text":"Открыть мини-апп","web_app":{"url":settings.public_origin}}]]}}
+            payload = {"chat_id":item["telegram_id"],"text":"🎰 Доступна бесплатная прокрутка рулетки! Откройте мини-апп.","reply_markup":{"inline_keyboard":[[{"text":"Открыть мини-апп","web_app":{"url":settings.public_origin}}]]}}
             method = "sendMessage"
         elif not skip and item["kind"] == "manual_lifetime":
             order = db.execute("""SELECT o.reference,o.user_id,o.status,u.display_name,u.username FROM demo_orders o
@@ -95,9 +95,9 @@ def process_one(settings, sender=call_telegram, now: int | None = None) -> bool:
                 else:
                     buyer_link = f"tg://user?id={buyer}"
                 payload = {"chat_id":item['telegram_id'], "text":(
-                    f"Пользователь купил подписку «Навсегда» (демо-заказ {order['reference']}).\n"
+                    f"Пользователь купил подписку «Навсегда» (заказ {order['reference']}).\n"
                     f"Покупатель: {order['display_name'] or buyer} — {buyer_link} (ID {buyer}).\n"
-                    f"Создайте ссылку для happ и выдайте доступ вручную. Реальные деньги и VPN не подключены.")}
+                    f"Создайте ссылку для happ и выдайте доступ вручную.")}
                 method = "sendMessage"
         elif not skip and item["kind"] == "expiry":
             ent = db.execute("SELECT expires_at,status FROM demo_entitlements WHERE user_id=?", (item["telegram_id"],)).fetchone()
@@ -107,7 +107,7 @@ def process_one(settings, sender=call_telegram, now: int | None = None) -> bool:
                     or type(days) is not int or not 1 <= days <= 30 or not ent
                     or ent['status'] != 'active' or ent['expires_at'] <= now
                     or ent['expires_at'] - now > days * 86400 or item['delivery_key'] != expected)
-            payload = {"chat_id":item["telegram_id"],"text":"Демо-подписка скоро закончится. Это тест, реальный VPN не подключён."}
+            payload = {"chat_id":item["telegram_id"],"text":"Подписка скоро закончится. Обновите подписку в мини-приложении."}
             method = "sendMessage"
         elif not skip and item["kind"] == "low_balance":
             balance = db.execute("SELECT coalesce(sum(amount),0) FROM demo_transactions WHERE user_id=?", (item["telegram_id"],)).fetchone()[0]
@@ -115,7 +115,7 @@ def process_one(settings, sender=call_telegram, now: int | None = None) -> bool:
             from python_port.orders import PLANS
             minimum = min(plan[2] for plan in PLANS.values())
             skip = not settings.demo_enabled or prefs.get('lowBalance', False) is not True or balance >= minimum
-            payload = {"chat_id":item["telegram_id"],"text":"Демо-баланса меньше стоимости самого дешёвого демо-тарифа. Реальные деньги не используются."}
+            payload = {"chat_id":item["telegram_id"],"text":"Баланса меньше стоимости самого дешёвого тарифа. Пополните баланс в мини-приложении."}
             method = "sendMessage"
         elif not skip:
             db.execute("UPDATE bot_deliveries SET status='failed',last_error='unknown_kind',finished_at=? WHERE id=?", (now,item["id"]))

@@ -42,15 +42,15 @@ def reply_for(message: dict, public_origin: str) -> tuple[int, str, dict | None]
     command = text.strip().split(maxsplit=1)[0].split("@", 1)[0].lower() if text.strip() else ""
     button = {"inline_keyboard": [[{"text": "Открыть мини-приложение", "web_app": {"url": public_origin}}]]}
     if command in ("/start", "/app"):
-        return chat_id, "Simpsons VPN: приложение в разработке. Реальный VPN не подключён; оплата — платежными Platega через Mini App.", button
+        return chat_id, "Simpsons VPN: баланс, тарифы и оплата — в мини-приложении.", button
     if command == "/help":
         return chat_id, ("Команды: /start, /app, /status, /help, /docs, /stopads, /ads, /reminders_off, /reminders_on.\n"
                          "Тарифы и заказ — в мини-приложении. Поддержка:qwertyresgs@tutamail.com."), None
     if command == "/docs":
         return chat_id, (
             "Документы сервиса:\n"
-            "Политика конфиденциальности: https://telegra.ph/Politika-konfidencialnosti-08-01-83\n"
-            "Пользовательское соглашение: https://telegra.ph/Polzovatelskoe-saglashenie-08-01-39\n"
+            f"Политика конфиденциальности: {public_origin}/docs/privacy\n"
+            f"Пользовательское соглашение: {public_origin}/docs/terms\n"
             "Поддержка: qwertyresgs@tutamail.com"), None
     return chat_id, "Эта функция пока не перенесена. Используйте /help.", None
 
@@ -91,16 +91,16 @@ def process_message(database_path: Path, message: dict, origin: str, admin_ids: 
             if not is_admin: return chat_id, 'Команда недоступна.', None
             parts = text.strip().split()
             if len(parts) != 2 or not re.fullmatch(r'NL-[A-F0-9]{12}', parts[1]):
-                return chat_id, 'Укажите номер демо-заказа: /lifetime_done NL-...', None
+                return chat_id, 'Укажите номер заказа: /lifetime_done NL-...', None
             changed = db.execute("UPDATE demo_orders SET status='manual_completed',completed_at=? WHERE reference=? AND plan_code='lifetime' AND status='manual_required'", (now,parts[1])).rowcount
-            if not changed: return chat_id, 'Ожидающий демо-заказ не найден или уже обработан.', None
+            if not changed: return chat_id, 'Ожидающий заказ не найден или уже обработан.', None
             db.execute("INSERT INTO audit_events VALUES(?,?,?,?,?)", (uuid.uuid4().hex,uid,'demo_lifetime_manual_completed',parts[1],now))
-            return chat_id, 'Заказ отмечен обработанным. Реальный VPN не подключён; оплата — через платежные Platega.', None
+            return chat_id, 'Заказ отмечен обработанным. Оплата принимается платежным провайдером Platega.', None
         if command == '/lifetime_orders':
             if not is_admin: return chat_id, 'Команда недоступна.', None
             rows = db.execute("SELECT reference,user_id FROM demo_orders WHERE plan_code='lifetime' AND status='manual_required' ORDER BY created_at DESC LIMIT 20").fetchall()
-            if not rows: return chat_id, 'Демо-заказов «Навсегда» в ожидании нет.', None
-            return chat_id, 'Демо-заказы на ручную обработку (последние 20):\n' + '\n'.join(f"{r['reference']} — клиент {r['user_id']}" for r in rows), None
+            if not rows: return chat_id, 'Заказов «Навсегда» в ожидании нет.', None
+            return chat_id, 'Заказы на ручную обработку (последние 20):\n' + '\n'.join(f"{r['reference']} — клиент {r['user_id']}" for r in rows), None
         if command in ("/add_lifetime", "/добавитьтарифнавсегда"):
             if not is_admin: return chat_id, "Команда недоступна.", None
             parts = text.strip().split()
@@ -114,7 +114,7 @@ def process_message(database_path: Path, message: dict, origin: str, admin_ids: 
                 db.execute("INSERT INTO plan_inventory(plan_code,available) VALUES('lifetime',?) ON CONFLICT(plan_code) DO UPDATE SET available=available+excluded.available", (quantity,))
                 db.execute("INSERT INTO audit_events VALUES(?,?,?,?,?)", (uuid.uuid4().hex,uid,'lifetime_stock_added',str(quantity),now))
             available = db.execute("SELECT available FROM plan_inventory WHERE plan_code='lifetime'").fetchone()
-            return chat_id, f"Тариф «Навсегда»: в наличии {available['available'] if available else 0}. " + ("Добавлено." if inserted else "Команда уже обработана.") + " Реальная выдача VPN-доступа не подключена; оплата — через платежные Platega.", None
+            return chat_id, f"Тариф «Навсегда»: в наличии {available['available'] if available else 0}. " + ("Добавлено." if inserted else "Команда уже обработана.") + " Выдача доступа выполняется вручную после подтверждения оплаты.", None
         if command in ("/ads", "/stopads", "/reminders_on", "/reminders_off"):
             is_ads = command in ("/ads", "/stopads")
             enabled = command in ("/ads", "/reminders_on")
@@ -155,9 +155,9 @@ def process_message(database_path: Path, message: dict, origin: str, admin_ids: 
                 return chat_id,"Черновик сохранён. Подтвердите /broadcast_confirm или отмените /broadcast_cancel.",None
         if command == "/status":
             ent = db.execute("SELECT status,expires_at FROM demo_entitlements WHERE user_id=?", (uid,)).fetchone()
-            if not ent: return chat_id,"Подписки пока нет. Реальный VPN не подключён; оплата — через платежные Platega.",None
+            if not ent: return chat_id,"Подписки пока нет. Оформите подписку в мини-приложении.",None
             status = "истекла" if ent["expires_at"] <= now else ent["status"]
-            return chat_id,f"Демо-подписка: {status}. Реальный VPN не подключён.",None
+            return chat_id,f"Подписка: {status}.",None
     return reply_for(message,origin)
 
 

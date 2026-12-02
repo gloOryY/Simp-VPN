@@ -69,7 +69,7 @@ class MessagingTests(unittest.TestCase):
         sent=[]
         self.assertTrue(process_one(self.settings,sender=lambda _,m,p:(sent.append(p) or {'ok':True}),now=2000000000))
         self.assertEqual(len(sent),1)
-        self.assertIn('Реальный VPN не подключён',sent[0]['text'])
+        self.assertIn('Заказ обработан',sent[0]['text'])
         self.assertFalse(process_one(self.settings,sender=lambda *_:{'ok':True},now=2000000000))
 
     def test_expiry_reminders_respect_window_changes_and_renewal(self):
@@ -99,7 +99,7 @@ class MessagingTests(unittest.TestCase):
             db.execute("delete from bot_deliveries where kind='provisioning'"); db.commit()
         self.assertEqual(enqueue_expiry_reminders(self.settings,new_expiry-3*86400),1)
         self.assertTrue(process_one(self.settings,sender=lambda _,m,p:(sent.append(p) or {'ok':True}),now=new_expiry-3*86400))
-        self.assertEqual(len(sent),1); self.assertIn('Демо-подписка',sent[0]['text'])
+        self.assertEqual(len(sent),1); self.assertIn('Подписка скоро закончится',sent[0]['text'])
 
     def test_expiry_reminder_skipped_when_renewed_before_send(self):
         self.client.post('/api/auth/telegram',json={'initData':init_data(43)},headers=self.h)
@@ -143,7 +143,7 @@ class MessagingTests(unittest.TestCase):
         self.client.post(f"/api/orders/{another['id']}/demo-pay",json={'scenario':'success'},headers=self.h)
         sent=[]
         while process_one(self.settings,sender=lambda _,m,p:(sent.append(p) or {'ok':True}),now=2000000000): pass
-        self.assertEqual(sum('Демо-баланса' in s['text'] for s in sent),1)
+        self.assertEqual(sum('Пополните баланс' in s['text'] for s in sent),1)
 
     def test_removed_admin_does_not_receive_queued_demo_message(self):
         from dataclasses import replace

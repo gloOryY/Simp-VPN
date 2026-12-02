@@ -52,8 +52,8 @@ class PlategaRoutesTests(unittest.TestCase):
         self.assertTrue(config["plategaEnabled"])
         self.assertEqual(config["topupMinKopecks"], TOPUP_MIN_KOPECKS)
         self.assertEqual(config["topupMaxKopecks"], TOPUP_MAX_KOPECKS)
-        self.assertEqual(config["privacyUrl"], "https://telegra.ph/Politika-konfidencialnosti-08-01-83")
-        self.assertEqual(config["termsUrl"], "https://telegra.ph/Polzovatelskoe-saglashenie-08-01-39")
+        self.assertEqual(config["privacyUrl"], "/docs/privacy")
+        self.assertEqual(config["termsUrl"], "/docs/terms")
 
     def test_topup_limits_enforced_against_provider_cap(self):
         self.auth()
