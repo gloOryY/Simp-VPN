@@ -588,6 +588,13 @@ def render_checkout(ctx: dict) -> str:
     demo_scenarios = config.get("demoScenariosEnabled", False)
 
     if not order:
+        # Payment not connected and no order was created (e.g. the browser has
+        # no Telegram session yet): show the same 'payment soon' placeholder
+        # instead of a bare 'order not found', since the order is not required
+        # to see the status and the user does not need to re-order.
+        if not provider_enabled:
+            return ('<section class="view-content"><div class="page-heading"><p class="eyebrow">ПРОВЕРЬТЕ ЗАКАЗ</p>'
+                    '<h1>Подтверждение</h1></div>' + payment_soon_notice() + '</section>')
         return ('<section class="view-content"><div class="page-heading"><p class="eyebrow">ПРОВЕРЬТЕ ЗАКАЗ</p><h1>Подтверждение</h1></div>'
                 + flash_notice("Заказ не найден. Выберите тариф.") + '</section>')
 
