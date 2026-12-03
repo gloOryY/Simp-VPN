@@ -277,7 +277,8 @@ def _nav(active_tab: str, view: str, roulette_enabled: bool) -> str:
 
 
 def page(body: str, *, view: str = "tab", tab: str = "home", title: str = "Simpsons VPN",
-         flash: str = "", env_label: str = "", show_nav: bool = True) -> str:
+         flash: str = "", env_label: str = "", show_nav: bool = True,
+         review_code: str = "") -> str:
     flash_html = ""
     if flash:
         flash_html = (f'<div id="toast" class="toast-message show" role="status" aria-live="polite">'
@@ -285,6 +286,9 @@ def page(body: str, *, view: str = "tab", tab: str = "home", title: str = "Simps
     sdk_failed = '<div id="sdk-failed" class="inline-error" role="alert" style="display:none">' \
                  'Не удалось загрузить Telegram SDK. <button class="text-action" onclick="retryAuth()">Повторить</button></div>'
     auth_error = '<div id="auth-error" class="inline-error" role="alert" style="display:none"></div>'
+    review_badge = ""
+    if review_code:
+        review_badge = f'<footer class="app-footer"><span>Ревью-код провайдера: <strong>{esc(review_code)}</strong></span></footer>'
     return f"""<!DOCTYPE html>
 <html lang="ru">
 <head>
@@ -315,6 +319,7 @@ def page(body: str, *, view: str = "tab", tab: str = "home", title: str = "Simps
   </main>
   {_nav(tab, view, False) if show_nav else ""}
   {flash_html}
+  {review_badge}
 </div>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>{_JS}</script>

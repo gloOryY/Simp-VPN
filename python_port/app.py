@@ -296,20 +296,6 @@ def create_app(settings: Settings) -> FastAPI:
         response.headers["X-Content-Type-Options"] = "nosniff"
         if request.url.path.startswith(("/api/", "/sub/")):
             response.headers["Cache-Control"] = "no-store, private"
-        # Demo/preview auto-login: when the local demo is enabled there is no
-        # Telegram context in the browser, so the Telegram-auth handshake never
-        # completes and the tabs would sit forever on the "Выполняем вход"
-        # loading screen. Issue a demo session cookie automatically so the
-        # balance/referrals/profile tabs render their content right away — the
-        # user is already "inside" the app and needs no separate login.
-        if (settings.demo_enabled and settings.local_insecure
-                and request.method in ("GET", "HEAD")
-                and request.url.path == "/"
-                and not current_user(request)):
-            demo = create_demo_session(settings)
-            if demo:
-                response.set_cookie(COOKIE, demo, max_age=SESSION_SECONDS,
-                                    httponly=True, secure=False, samesite="lax", path="/")
         return response
 
     def current_user(request: Request):
@@ -319,17 +305,6 @@ def create_app(settings: Settings) -> FastAPI:
         digest = hashlib.sha256(token.encode()).hexdigest()
         with closing(connect(settings.database_path)) as conn:
             return conn.execute("SELECT u.* FROM sessions s JOIN users u ON u.telegram_id=s.telegram_id WHERE s.token_hash=? AND s.expires_at>?", (digest, int(time.time()))).fetchone()
-
-    def create_demo_session(settings):
-        # Create (or return an existing) demo login session, mirroring the
-        # manual /api/demo/session handler but usable from middleware for an
-        # automatic cookie so the tabs open without any login step in demo mode.
-        raw, uid, now = secrets.token_urlsafe(32), "demo-" + secrets.token_hex(16), int(time.time())
-        with closing(connect(settings.database_path)) as conn, conn:
-            conn.execute("INSERT INTO users(telegram_id,display_name,created_at) VALUES(?,?,?) ON CONFLICT(telegram_id) DO NOTHING", (uid, "Пользователь", now))
-            conn.execute("DELETE FROM sessions WHERE expires_at<=?", (now,))
-            conn.execute("INSERT INTO sessions(token_hash,telegram_id,expires_at) VALUES(?,?,?)", (hashlib.sha256(raw.encode()).hexdigest(), uid, now + SESSION_SECONDS))
-        return raw
 
     @app.get("/api/config")
     async def config(request: Request):
@@ -557,7 +532,8 @@ def create_app(settings: Settings) -> FastAPI:
         else:
             body = render_home(ctx)
         nav_tab = tab if view == "tab" else "home"
-        return HTMLResponse(page(body, view=view, tab=nav_tab, flash=flash))
+        review_code = (ctx.get("config") or {}).get("reviewCode")
+        return HTMLResponse(page(body, view=view, tab=nav_tab, flash=flash, review_code=review_code))
 
     app.mount("/", StaticFiles(directory=str(settings.static_path), html=True, check_dir=False), name="static")
     return app

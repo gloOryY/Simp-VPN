@@ -234,8 +234,10 @@ def render_subscription(ctx: dict) -> str:
 
 def render_balance(ctx: dict) -> str:
     config = ctx["config"]
-    if not ctx.get("authed"):
-        return auth_pending("КОШЕЛЁК", "Баланс")
+    # Production: never block the tab on a loading screen. Render the real
+    # balance view immediately; when the session cookie has not been issued yet
+    # (e.g. before the Telegram auth handshake completes) it simply shows the
+    # empty/zero state and the JS auth fills in real data after a reload.
     balance = ctx.get("balance") or {}
     profile = ctx.get("profile") or {}
     email = profile.get("email")
@@ -298,8 +300,7 @@ def render_balance(ctx: dict) -> str:
 # ---------------------------------------------------------------------------
 
 def render_referrals(ctx: dict) -> str:
-    if not ctx.get("authed"):
-        return auth_pending("ПРИГЛАШАЙТЕ ДРУЗЕЙ", "Реферальная программа")
+    # Production: render the referral view immediately, never a loading gate.
     data = ctx.get("referrals") or {}
     referrals = data.get("referrals", [])
     bot_url = data.get("botUrl")
@@ -360,8 +361,7 @@ _SETTING_LABELS = [
 
 
 def render_profile(ctx: dict) -> str:
-    if not ctx.get("authed"):
-        return auth_pending("ЛИЧНЫЙ КАБИНЕТ", "Профиль")
+    # Production: render the profile view immediately, never a loading gate.
     profile = ctx.get("profile") or {}
     settings = profile.get("notificationSettings", {})
     capabilities = ctx.get("notification_capabilities", {})
