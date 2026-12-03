@@ -137,7 +137,16 @@ _JS = """
       tries++;
       var tg = window.Telegram && window.Telegram.WebApp;
       if(tg && tg.initData){ clearInterval(timer); startAuth(); return; }
-      if(tries > 40){ clearInterval(timer); document.getElementById('sdk-failed').classList.add('show'); }
+      if(tries > 40){
+        clearInterval(timer);
+        // SDK never loaded (e.g. plain browser preview). The server may have
+        // issued an automatic session cookie — re-check and reload so the
+        // tabs render instead of staying on the loading screen forever.
+        fetch('/api/me', {credentials:'same-origin'})
+          .then(function(r){ if(r.ok){ location.reload(); return; }
+            document.getElementById('sdk-failed').classList.add('show'); })
+          .catch(function(){ document.getElementById('sdk-failed').classList.add('show'); });
+      }
     }, 200);
   });
   window.retryAuth = function(){ location.reload(); };
