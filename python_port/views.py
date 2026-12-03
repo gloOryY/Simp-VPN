@@ -46,6 +46,16 @@ def demo_banner() -> str:
             '<small>VPN-сеть не подключена; оплата — реальная.</small></span></div>')
 
 
+def payment_soon_notice() -> str:
+    # Placeholder shown on the checkout step when the payment provider has not
+    # been connected yet: the order is created and saved, but real payment is
+    # about to be enabled. The user sees a clear status instead of a dead button.
+    return ('<div class="inline-notice payment-soon">' + icon("clock", 16) +
+            '<div><strong>Оплата скоро будет доступна</strong>'
+            '<span>Заказ создан и сохранён. Как только подключён платёжный провайдер, '
+            'здесь появится кнопка оплаты — вам не нужно повторять оформление.</span></div></div>')
+
+
 def loading_card(label: str) -> str:
     return f'<div class="loading-card"><span class="spinner"></span><span>{esc(label)}</span></div>'
 
@@ -247,20 +257,22 @@ def render_balance(ctx: dict) -> str:
 
     if provider_enabled:
         topup_block = f"""
-<p>Платежи принимаются провайдером: СБП (НСПК) — 7%, криптоплатежи — 5%. Лимит провайдера: 10 000 ₽ за операцию.</p>
+<p>Платежи принимаются провайдером: СБП (НСПК) — 7%, криптоплатежи — 5%. Лимит провайдера: до <strong>10 000 ₽</strong> за операцию.</p>
 <form onsubmit="event.preventDefault(); doTopup(this)">
   <label class="field-label">Сумма, ₽<input type="number" name="amount" min="100" max="10000" step="1" value="300" required/></label>
   <label class="field-label">Email для оплаты<input type="email" name="email" value="{esc(email or '')}" placeholder="you@example.com"/></label>
   <button type="submit" class="button button-primary full-width">Перейти к оплате</button>
 </form>
+<p class="field-hint">Лимит на пополнение: от 100 ₽ до 10 000 ₽ за одну операцию. Сумма свыше лимита отклоняется.</p>
 {flash_notice('Для реальной оплаты обязателен email: его передают платежному провайдеру. Укажите адрес выше.') if not email else ''}"""
     else:
         topup_block = f"""
 <p>Платёжный провайдер не подключён: пополнение зачисляется на демо-баланс.</p>
 <form onsubmit="event.preventDefault(); doTopup(this)">
-  <label class="field-label">Сумма, ₽<input type="number" name="amount" min="100" max="100000" step="1" value="300" required/></label>
+  <label class="field-label">Сумма, ₽<input type="number" name="amount" min="100" max="10000" step="1" value="300" required/></label>
   <button type="submit" class="button button-primary full-width">Пополнить</button>
-</form>"""
+</form>
+<p class="field-hint">Лимит на пополнение: от 100 ₽ до 10 000 ₽ за одну операцию. Сумма свыше лимита отклоняется.</p>"""
 
     tx_rows = "".join(
         f'<div class="account-row"><div><strong>{esc(t.get("description"))}</strong>'
@@ -596,11 +608,11 @@ def render_checkout(ctx: dict) -> str:
 {flash_notice('Для платежа нужен email — укажите его в разделе «Профиль» и вернитесь к оформлению.') if not email else ''}
 <button id="pay-order-btn" class="button button-primary button-large" onclick="doPayOrder('{esc(order.get('id'))}', {bool(email)})">Оплатить</button>"""
     else:
-        scenario_label = {"success": "Оплата прошла", "cancelled": "Оплата отменена",
-                          "provisioning_failure": "Ошибка выдачи", "amount_mismatch": "Проверка суммы"}.get(
-            ctx.get("scenario", "success"), "Оплата прошла")
-        action = f"""
-<button id="demo-pay-btn" class="button button-primary button-large" onclick="doDemoPay('{esc(order.get('id'))}', 'success')">{esc(scenario_label)}</button>"""
+        # Payment provider not connected yet: the order is created and saved,
+        # real payment is about to be enabled. Show a clear placeholder notice
+        # instead of a dead demo button — the user keeps the order and gets the
+        # pay button automatically once the provider goes live.
+        action = payment_soon_notice()
 
     return f"""
 <section class="view-content" aria-labelledby="checkout-title">

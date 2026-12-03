@@ -71,6 +71,7 @@ _ICON_PATHS = {
     "user": ('<circle cx="12" cy="8" r="3.5"/><path d="M5 20v-1a7 7 0 0 1 14 0v1"/>'),
     "refresh": ('<path d="M20 7v5h-5"/><path d="M4.6 9A8 8 0 0 1 18.2 6L20 8M4 17v-5h5"/>'
                 '<path d="M19.4 15A8 8 0 0 1 5.8 18L4 16"/>'),
+    "clock": ('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>'),
 }
 
 
