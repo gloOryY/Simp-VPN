@@ -105,16 +105,28 @@ _JS = """
     catch(e){ toast('Не удалось скопировать автоматически. Выделите вручную.'); }
   };
 
-  // Telegram auth: post initData, then reload to get the session-rendered view.
+  // Telegram auth: post initData; only reload on success so a failed auth
+  // (network/Origin/signature/rate-limit) never loops the page forever.
   function startAuth(){
     var tg = window.Telegram && window.Telegram.WebApp;
     if(!tg || !tg.initData) return false;
     try{ tg.ready(); tg.expand(); }catch(e){}
-    fetch('/api/auth/telegram', {method:'POST', headers:{'Content-Type':'application/json'},
+    return fetch('/api/auth/telegram', {method:'POST', headers:{'Content-Type':'application/json'},
+      credentials:'same-origin',
       body: JSON.stringify({initData: tg.initData})})
-      .then(function(){ location.reload(); })
-      .catch(function(){ location.reload(); });
-    return true;
+      .then(function(r){
+        if(r.ok){ location.reload(); return; }
+        return r.json().catch(function(){return null;}).then(function(d){
+          var msg = (d && d.error && d.error.message) || 'Не удалось войти. Попробуйте снова.';
+          showAuthError(msg);
+        });
+      })
+      .catch(function(){ showAuthError('Не удалось выполнить вход. Проверьте подключение и попробуйте снова.'); });
+  }
+  function showAuthError(msg){
+    var el = document.getElementById('auth-error');
+    if(el){ el.textContent = msg; el.style.display='block'; }
+    toast(msg);
   }
   window.addEventListener('load', function(){
     // The Telegram SDK is loaded asynchronously; poll until initData is
@@ -263,6 +275,7 @@ def page(body: str, *, view: str = "tab", tab: str = "home", title: str = "Simps
                       f'<span class="toast-check">{icon("check", 15)}</span>{esc(flash)}</div>')
     sdk_failed = '<div id="sdk-failed" class="inline-error" role="alert" style="display:none">' \
                  'Не удалось загрузить Telegram SDK. <button class="text-action" onclick="retryAuth()">Повторить</button></div>'
+    auth_error = '<div id="auth-error" class="inline-error" role="alert" style="display:none"></div>'
     return f"""<!DOCTYPE html>
 <html lang="ru">
 <head>
@@ -288,6 +301,7 @@ def page(body: str, *, view: str = "tab", tab: str = "home", title: str = "Simps
       </div>
     </header>
     {sdk_failed}
+    {auth_error}
     {body}
   </main>
   {_nav(tab, view, False) if show_nav else ""}
